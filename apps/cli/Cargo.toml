@@ -1,0 +1,15 @@
+[package]
+name = "cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "spotify-cli"
+path = "src/main.rs"
+
+[dependencies]
+player-core.workspace = true
+tokio.workspace = true
+clap.workspace = true
+anyhow.workspace = true
+env_logger.workspace = true

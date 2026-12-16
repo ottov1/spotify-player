@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "apps/cli", "apps/desktop/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+anyhow = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
+reqwest = { version = "0.13", features = ["json", "query"] }
+librespot-core = "0.8"
+librespot-connect = "0.8"
+librespot-playback = "0.8"
+librespot-metadata = "0.8"
+librespot-oauth = "0.8"
+rusqlite = { version = "0.44", features = ["bundled"] }
+keyring = { version = "3", features = ["apple-native"] }
+dirs = "6"
+clap = { version = "4", features = ["derive"] }
+
+# Local crates
+spotify-api = { path = "crates/spotify-api" }
+engine = { path = "crates/engine" }
+store = { path = "crates/store" }
+player-core = { path = "crates/core" }
