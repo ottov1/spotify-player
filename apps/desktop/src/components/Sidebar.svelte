@@ -2,6 +2,7 @@
   import { isTyping } from "../lib/keys";
   import { library } from "../lib/library.svelte";
   import { router, type Route } from "../lib/router.svelte";
+  import { searchFocus } from "../lib/search.svelte";
   import { theme } from "../lib/theme.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
 
@@ -19,6 +20,14 @@
   function onKeydown(e: KeyboardEvent) {
     if (e.altKey || e.ctrlKey || e.shiftKey) return;
     if (!e.metaKey && isTyping(e)) return;
+
+    // ⌘L: jump to search, like the Spotify app.
+    if (e.metaKey && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      router.root({ name: "search" });
+      searchFocus.request();
+      return;
+    }
 
     const index = Number(e.key) - 1;
     const target = SECTIONS[index];
