@@ -8,15 +8,33 @@
 
 mod commands;
 mod media;
+mod window;
 
 use commands::AppState;
 use tauri::{Manager, RunEvent};
+
+/// Window label from tauri.conf.json.
+const MAIN_WINDOW: &str = "main";
 
 fn main() {
     env_logger::init();
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        // Remembers size, position and maximized state across runs.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(window::SAVED_STATE)
+                .build(),
+        )
+        .setup(|app| {
+            // Restored state may not fit the current screens (e.g. external display unplugged).
+            if let Some(main) = app.get_webview_window(MAIN_WINDOW) {
+                window::fit_to_screen(&main)?;
+            }
+            Ok(())
+        })
+        .on_window_event(|w, event| window::save_on_change(w.app_handle(), event))
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             commands::init,
