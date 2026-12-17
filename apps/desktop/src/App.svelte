@@ -46,11 +46,11 @@
     try {
       await api.init();
       await player.start();
+      // Queue is the start view and stays hidden until history arrives: fetch it first.
+      history.refresh();
       boot = { phase: "ready" };
       await library.load();
       library.sync();
-      // Ready before the Queue view opens, so it can position without a jump.
-      history.refresh();
     } catch (e) {
       boot = { phase: "failed", error: String(e) };
     }

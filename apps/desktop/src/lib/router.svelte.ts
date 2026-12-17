@@ -10,7 +10,8 @@ export type Route =
   | { name: "artist"; id: string };
 
 class Router {
-  stack = $state<Route[]>([{ name: "albums" }]);
+  /** Opens on the queue: what's playing and what's next. */
+  stack = $state<Route[]>([{ name: "queue" }]);
 
   current = $derived(this.stack[this.stack.length - 1]);
   canGoBack = $derived(this.stack.length > 1);
