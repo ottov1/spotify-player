@@ -5,7 +5,13 @@
 //! Starting an album at a given track goes through the Web API (Soloist's `play` has no offset).
 //! So does restoring the last session after a fresh Soloist start (a transfer, paused).
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
 use engine::{Engine, EngineEvent, EntityRef, QueuedTrack, Startup, Status, TrackInfo};
 use spotify_api::{AfterTransfer, WebApi};
@@ -25,11 +31,17 @@ use crate::{
 const DEVICE_LOOKUP_TRIES: u32 = 5;
 const DEVICE_LOOKUP_DELAY: Duration = Duration::from_secs(1);
 
+/// How long to wait for a restored track to start before giving up on the position seek.
+const RESTORE_SEEK_TIMEOUT: Duration = Duration::from_secs(5);
+
 pub struct PlaybackService {
-    engine: Engine,
+    engine: Arc<Engine>,
     api: Arc<WebApi>,
     device_name: String,
     state: watch::Receiver<PlayerState>,
+    /// Fresh Soloist restores its session paused, but a bare `play` restarts the track at 0:00.
+    /// Set until the first resume, which then seeks back to the restored position.
+    restored: AtomicBool,
 }
 
 impl PlaybackService {
@@ -43,7 +55,8 @@ impl PlaybackService {
         engine.request_state()?;
 
         // A reattached Soloist is still playing; only a fresh one starts empty.
-        if engine.startup() == Startup::Fresh {
+        let fresh = engine.startup() == Startup::Fresh;
+        if fresh {
             let (api, name, state) = (api.clone(), device_name.clone(), state.clone());
             tokio::spawn(async move {
                 if let Err(e) = restore_session(&api, &name, state).await {
@@ -53,10 +66,11 @@ impl PlaybackService {
         }
 
         Ok(Self {
-            engine,
+            engine: Arc::new(engine),
             api,
             device_name,
             state,
+            restored: AtomicBool::new(fresh),
         })
     }
 
@@ -66,6 +80,7 @@ impl PlaybackService {
     }
 
     pub fn play_album(&self, album_uri: &str) -> Result<(), CoreError> {
+        self.restored.store(false, Ordering::Relaxed);
         Ok(self.engine.play_uri(album_uri)?)
     }
 
@@ -75,6 +90,7 @@ impl PlaybackService {
     }
 
     pub async fn play_album_from(&self, album_uri: &str, track_uri: &str) -> Result<(), CoreError> {
+        self.restored.store(false, Ordering::Relaxed);
         let device_id = find_device(&self.api, &self.device_name).await?;
         self.api
             .start_playback(&device_id, album_uri, Some(track_uri))
@@ -97,7 +113,36 @@ impl PlaybackService {
     }
 
     pub fn resume(&self) -> Result<(), CoreError> {
+        if self.restored.swap(false, Ordering::Relaxed) {
+            return self.resume_restored();
+        }
         Ok(self.engine.resume()?)
+    }
+
+    /// Resumes, then seeks back to where the restored session was paused.
+    fn resume_restored(&self) -> Result<(), CoreError> {
+        let position_ms = self.state.borrow().position_now();
+        self.engine.resume()?;
+        if position_ms == 0 {
+            return Ok(());
+        }
+
+        let (engine, mut state) = (self.engine.clone(), self.state.clone());
+        tokio::spawn(async move {
+            let started = state.wait_for(|s| s.status == PlayStatus::Playing);
+            if !matches!(
+                tokio::time::timeout(RESTORE_SEEK_TIMEOUT, started).await,
+                Ok(Ok(_))
+            ) {
+                log::info!("restored track did not start; position not restored");
+                return;
+            }
+
+            if let Err(e) = engine.seek(position_ms) {
+                log::info!("restored position not applied: {e}");
+            }
+        });
+        Ok(())
     }
 
     pub fn pause(&self) -> Result<(), CoreError> {
@@ -105,10 +150,12 @@ impl PlaybackService {
     }
 
     pub fn next(&self) -> Result<(), CoreError> {
+        self.restored.store(false, Ordering::Relaxed);
         Ok(self.engine.next()?)
     }
 
     pub fn prev(&self) -> Result<(), CoreError> {
+        self.restored.store(false, Ordering::Relaxed);
         Ok(self.engine.prev()?)
     }
 
