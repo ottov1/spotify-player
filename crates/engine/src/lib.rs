@@ -1,201 +1,256 @@
-//! Driver for audio playback: an embedded librespot Spotify Connect device.
+//! Driver for audio playback: Spotify Soloist, the official headless player, as a child process.
 //!
-//!   Engine ──commands──► Spirc (Connect state machine: queue, autoplay)
-//!                          │
-//!                          ▼
-//!                        Player ──► rodio/CoreAudio
-//!                          │
-//!   EngineEvent ◄──map──── PlayerEvent
+//!   Engine ──spawn──► soloist (Spotify Connect device, CoreAudio output)
+//!     │                  ▲
+//!     └──WebSocket 127.0.0.1──┘  commands out, events in
 //!
 //! The device also shows up in other Spotify clients, so phone/desktop can control it too.
+//! First use needs pairing: pick the device once in any Spotify app on the same network.
+//! Soloist outlives app restarts; `shutdown` stops it (on quit).
 
 mod event;
+mod install;
+mod process;
+mod protocol;
+mod volume;
+mod ws;
 
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Mutex};
 
-use librespot_connect::{ConnectConfig, LoadRequest, LoadRequestOptions, PlayingTrack, Spirc};
-use librespot_core::{
-    Session, SessionConfig, authentication::Credentials, cache::Cache, config::DeviceType,
-};
-use librespot_oauth::OAuthClientBuilder;
-use librespot_playback::{
-    audio_backend,
-    config::{AudioFormat, Bitrate, PlayerConfig},
-    mixer::{self, MixerConfig},
-    player::Player,
-};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, mpsc};
 
-pub use event::{EngineEvent, TrackInfo};
+pub use event::{EngineEvent, EntityRef, Status, TrackInfo};
 
-/// librespot's own login redirect, registered for its built-in client ID.
-const SESSION_REDIRECT_URI: &str = "http://127.0.0.1:5588/login";
-
-/// Streaming needs only this scope; library work goes through the Web API.
-const SESSION_SCOPES: &[&str] = &["streaming"];
-
-const LOGIN_DONE_PAGE: &str = "Player connected. You can close this tab.";
-
-/// How often the player reports position while playing.
-const POSITION_INTERVAL: Duration = Duration::from_secs(1);
+use protocol::Command;
 
 /// Events buffered per subscriber before the slowest one starts losing them.
 const EVENT_BUFFER: usize = 64;
 
-const VOLUME_MAX: u32 = u16::MAX as u32;
-const PERCENT_MAX: u32 = 100;
+/// Soloist's exit code for a build past its 90-day lifetime.
+const EXIT_BUILD_EXPIRED: i32 = 10;
+
+const PERCENT_MAX: u8 = 100;
 
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
-    #[error("librespot: {0}")]
-    Librespot(#[from] librespot_core::Error),
+    #[error("Soloist has no build for this OS/CPU")]
+    Unsupported,
 
-    #[error("player login failed: {0}")]
-    Login(String),
+    #[error("Soloist download failed: {0}")]
+    Download(#[from] reqwest::Error),
 
-    #[error("no audio backend or mixer available")]
-    NoAudio,
+    #[error("Soloist install failed: {0}")]
+    Install(String),
+
+    #[error("no Soloist API key: add it in Settings")]
+    NoApiKey,
+
+    #[error("Soloist exited (code {code:?}): {output}")]
+    Exited { code: Option<i32>, output: String },
+
+    #[error("Soloist start failed: {0}")]
+    Startup(String),
+
+    #[error("Soloist connection: {0}")]
+    Socket(#[from] tokio_tungstenite::tungstenite::Error),
+
+    #[error("Soloist is not running")]
+    Closed,
+
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 pub struct EngineConfig {
     /// Name shown in Spotify Connect device lists.
     pub device_name: String,
-    /// Holds reusable session credentials and the audio file cache.
+    /// Holds the downloaded `soloist` binary.
+    pub bin_dir: PathBuf,
+    /// Soloist's own state: API key, paired session.
+    pub data_dir: PathBuf,
     pub cache_dir: PathBuf,
 }
 
-/// Where to start inside a context (album).
-pub enum Start {
-    First,
-    Track(String),
+/// Downloaded binary and saved API key, without starting playback.
+pub struct Installation {
+    bin_dir: PathBuf,
+    data_dir: PathBuf,
+}
+
+impl Installation {
+    pub fn new(bin_dir: PathBuf, data_dir: PathBuf) -> Self {
+        Self { bin_dir, data_dir }
+    }
+
+    pub fn has_api_key(&self) -> bool {
+        install::has_api_key(&self.data_dir)
+    }
+
+    /// Downloads Soloist first if needed: saving goes through its own CLI.
+    /// Stops a running Soloist, which holds the data dir lock (start it again afterwards).
+    pub async fn save_api_key(&self, key: &str) -> Result<(), EngineError> {
+        let binary = self.binary().await?;
+        process::kill_stale(&self.data_dir).await;
+        install::save_api_key(&binary, &self.data_dir, key).await
+    }
+
+    async fn binary(&self) -> Result<PathBuf, EngineError> {
+        let binary = install::binary_path(&self.bin_dir);
+        if binary.exists() {
+            return Ok(binary);
+        }
+        install::install(&self.bin_dir).await
+    }
+}
+
+/// How the player came up: decides whether the previous session needs restoring.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Startup {
+    /// New Soloist process: nothing loaded yet.
+    Fresh,
+    /// Soloist from a previous app session, still playing whatever it was playing.
+    Reattached,
 }
 
 pub struct Engine {
-    spirc: Spirc,
+    commands: mpsc::UnboundedSender<Command>,
     events: broadcast::Sender<EngineEvent>,
+    startup: Startup,
+    /// Taken on shutdown, so stopping twice is a no-op.
+    pid: Mutex<Option<u32>>,
 }
 
 impl Engine {
-    /// Logs in (cached credentials, else browser OAuth) and registers the Connect device.
+    /// Reattaches to a running Soloist, else installs (if missing) and starts one.
+    /// Re-downloads once if the build expired.
     pub async fn start(config: EngineConfig) -> Result<Self, EngineError> {
-        let session_config = SessionConfig {
-            autoplay: Some(true),
-            ..SessionConfig::default()
-        };
-
-        // Credentials + volume share a dir; audio files get their own.
-        let state_dir = config.cache_dir.join("session");
-        let audio_dir = config.cache_dir.join("audio");
-        let cache = Cache::new(Some(&state_dir), Some(&state_dir), Some(&audio_dir), None)?;
-        let credentials = match cache.credentials() {
-            Some(c) => c,
-            None => login(&session_config.client_id).await?,
-        };
-
-        let session = Session::new(session_config, Some(cache));
-        let mixer_fn = mixer::find(None).ok_or(EngineError::NoAudio)?;
-        let mixer = mixer_fn(MixerConfig::default())?;
-        let sink = audio_backend::find(None).ok_or(EngineError::NoAudio)?;
-
-        let player_config = PlayerConfig {
-            bitrate: Bitrate::Bitrate320,
-            position_update_interval: Some(POSITION_INTERVAL),
-            ..PlayerConfig::default()
-        };
-        let player = Player::new(
-            player_config,
-            session.clone(),
-            mixer.get_soft_volume(),
-            move || sink(None, AudioFormat::default()),
-        );
+        let installation = Installation::new(config.bin_dir.clone(), config.data_dir.clone());
+        if !installation.has_api_key() {
+            return Err(EngineError::NoApiKey);
+        }
 
         let (events, _) = broadcast::channel(EVENT_BUFFER);
-        event::forward(player.get_player_event_channel(), events.clone());
 
-        let connect_config = ConnectConfig {
-            name: config.device_name,
-            device_type: DeviceType::Computer,
-            ..ConnectConfig::default()
+        if let Some((pid, port)) = process::find_running(&config.data_dir) {
+            match ws::connect(port, events.clone(), config.data_dir.clone()).await {
+                Ok(commands) => {
+                    log::info!("reattached to running soloist ({pid})");
+                    return Ok(Self::new(commands, events, Startup::Reattached, pid));
+                }
+                Err(e) => log::warn!("running soloist unreachable ({e}), restarting it"),
+            }
+        }
+
+        let binary = installation.binary().await?;
+        let spawned = match process::spawn(launch(&config, &binary)).await {
+            Err(EngineError::Exited {
+                code: Some(EXIT_BUILD_EXPIRED),
+                ..
+            }) => {
+                log::info!("Soloist build expired, updating");
+                let binary = install::install(&config.bin_dir).await?;
+                process::spawn(launch(&config, &binary)).await?
+            }
+            other => other?,
         };
-        let (spirc, task) = Spirc::new(connect_config, session, credentials, player, mixer).await?;
-        tokio::spawn(task);
 
-        spirc.activate()?;
-        Ok(Self { spirc, events })
+        let commands = ws::connect(spawned.port, events.clone(), config.data_dir.clone()).await?;
+        let pid = spawned.child.id().unwrap_or_default();
+        reap(spawned.child);
+        Ok(Self::new(commands, events, Startup::Fresh, pid))
     }
 
+    fn new(
+        commands: mpsc::UnboundedSender<Command>,
+        events: broadcast::Sender<EngineEvent>,
+        startup: Startup,
+        pid: u32,
+    ) -> Self {
+        Self {
+            commands,
+            events,
+            startup,
+            pid: Mutex::new(Some(pid)),
+        }
+    }
+
+    pub fn startup(&self) -> Startup {
+        self.startup
+    }
+
+    /// Subscribe, then call `request_state` so the first snapshot isn't missed.
     pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.events.subscribe()
     }
 
-    /// Plays a context (album URI). When it ends, Spotify autoplay continues with similar tracks.
-    pub fn load(&self, context_uri: &str, start: Start) -> Result<(), EngineError> {
-        let playing_track = match start {
-            Start::First => None,
-            Start::Track(uri) => Some(PlayingTrack::Uri(uri)),
-        };
-
-        let options = LoadRequestOptions {
-            start_playing: true,
-            playing_track,
-            ..LoadRequestOptions::default()
-        };
-        let request = LoadRequest::from_context_uri(context_uri.to_string(), options);
-        Ok(self.spirc.load(request)?)
+    /// Asks for auth state; a playback snapshot follows automatically once logged in.
+    pub fn request_state(&self) -> Result<(), EngineError> {
+        self.send(Command::GetAuthState)
     }
 
-    pub fn play(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.play()?)
+    /// Starts a URI (album, track, playlist) from its beginning.
+    pub fn play_uri(&self, uri: &str) -> Result<(), EngineError> {
+        self.send(Command::Play {
+            uri: Some(uri.to_string()),
+        })
+    }
+
+    pub fn resume(&self) -> Result<(), EngineError> {
+        self.send(Command::Play { uri: None })
     }
 
     pub fn pause(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.pause()?)
-    }
-
-    pub fn toggle(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.play_pause()?)
+        self.send(Command::Pause)
     }
 
     pub fn next(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.next()?)
+        self.send(Command::SkipNext)
     }
 
     pub fn prev(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.prev()?)
+        self.send(Command::SkipPrev)
     }
 
     pub fn seek(&self, position_ms: u32) -> Result<(), EngineError> {
-        Ok(self.spirc.set_position_ms(position_ms)?)
+        self.send(Command::Seek { position_ms })
     }
 
-    /// 0–100, mapped onto librespot's 0–65535.
+    /// 0–100.
     pub fn set_volume(&self, percent: u8) -> Result<(), EngineError> {
-        let percent = u32::from(percent).min(PERCENT_MAX);
-        let volume = (percent * VOLUME_MAX / PERCENT_MAX) as u16;
-        Ok(self.spirc.set_volume(volume)?)
+        self.send(Command::SetVolume {
+            volume: percent.min(PERCENT_MAX),
+        })
     }
 
     pub fn shutdown(&self) -> Result<(), EngineError> {
-        Ok(self.spirc.shutdown()?)
+        let Some(pid) = self.pid.lock().expect("not poisoned").take() else {
+            return Ok(());
+        };
+        process::terminate(pid);
+        Ok(())
+    }
+
+    fn send(&self, command: Command) -> Result<(), EngineError> {
+        self.commands.send(command).map_err(|_| EngineError::Closed)
     }
 }
 
-fn volume_percent(volume: u16) -> u8 {
-    (u32::from(volume) * PERCENT_MAX / VOLUME_MAX) as u8
+fn launch<'a>(config: &'a EngineConfig, binary: &'a std::path::Path) -> process::Launch<'a> {
+    process::Launch {
+        binary,
+        device_name: &config.device_name,
+        data_dir: &config.data_dir,
+        cache_dir: &config.cache_dir,
+        initial_volume: volume::load(&config.data_dir),
+    }
 }
 
-/// First run only: afterwards the session stores reusable credentials in the cache.
-async fn login(client_id: &str) -> Result<Credentials, EngineError> {
-    let client = OAuthClientBuilder::new(client_id, SESSION_REDIRECT_URI, SESSION_SCOPES.to_vec())
-        .open_in_browser()
-        .with_custom_message(LOGIN_DONE_PAGE)
-        .build()
-        .map_err(|e| EngineError::Login(e.to_string()))?;
-
-    let token = client
-        .get_access_token_async()
-        .await
-        .map_err(|e| EngineError::Login(e.to_string()))?;
-
-    Ok(Credentials::with_access_token(token.access_token))
+/// Waits on the child so it doesn't linger as a zombie. Exit is reported by the socket closing.
+fn reap(mut child: tokio::process::Child) {
+    tokio::spawn(async move {
+        match child.wait().await {
+            Ok(status) => log::info!("soloist exited: {status}"),
+            Err(e) => log::warn!("waiting on soloist: {e}"),
+        }
+    });
 }

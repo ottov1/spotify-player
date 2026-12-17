@@ -6,12 +6,14 @@ use librespot_oauth::{OAuthClient, OAuthClientBuilder, OAuthToken};
 
 use crate::error::ApiError;
 
-/// Library + follow read/write. Playback doesn't need Web API scopes: librespot streams directly.
+/// Library + follow read/write, plus starting playback on a device (album from a track).
 const SCOPES: &[&str] = &[
     "user-library-read",
     "user-library-modify",
     "user-follow-read",
     "user-follow-modify",
+    "user-read-playback-state",
+    "user-modify-playback-state",
 ];
 
 /// Refresh this long before expiry so in-flight requests don't hit a dead token.
@@ -25,11 +27,17 @@ pub struct Token {
     access: String,
     refresh: String,
     expires_at: Instant,
+    scopes: Vec<String>,
 }
 
 impl Token {
     pub fn refresh_token(&self) -> &str {
         &self.refresh
+    }
+
+    /// False when the grant predates a newly required scope: log in again.
+    pub fn has_all_scopes(&self) -> bool {
+        SCOPES.iter().all(|s| self.scopes.iter().any(|g| g == s))
     }
 
     pub(crate) fn access_token(&self) -> &str {
@@ -51,6 +59,7 @@ impl Token {
             access: t.access_token,
             refresh,
             expires_at: t.expires_at,
+            scopes: t.scopes,
         }
     }
 }

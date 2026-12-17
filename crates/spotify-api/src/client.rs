@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use reqwest::{Method, Response, StatusCode};
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 use tokio::sync::Mutex;
 
 use crate::{
@@ -61,8 +61,21 @@ impl WebApi {
         path: &str,
         query: &Query,
     ) -> Result<T, ApiError> {
-        let resp = self.send(Method::GET, path, query).await?;
+        let resp = self.send(Method::GET, path, query, None).await?;
         Ok(resp.json().await?)
+    }
+
+    /// For endpoints that answer 204 No Content when there's nothing (e.g. no active player).
+    pub(crate) async fn get_optional<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &Query,
+    ) -> Result<Option<T>, ApiError> {
+        let resp = self.send(Method::GET, path, query, None).await?;
+        if resp.status() == StatusCode::NO_CONTENT {
+            return Ok(None);
+        }
+        Ok(Some(resp.json().await?))
     }
 
     /// For endpoints whose response body we ignore (PUT/DELETE on the library).
@@ -72,23 +85,44 @@ impl WebApi {
         path: &str,
         query: &Query,
     ) -> Result<(), ApiError> {
-        self.send(method, path, query).await.map(drop)
+        self.send(method, path, query, None).await.map(drop)
     }
 
-    async fn send(&self, method: Method, path: &str, query: &Query) -> Result<Response, ApiError> {
+    /// PUT with a JSON body, response ignored (player commands).
+    pub(crate) async fn put_json(
+        &self,
+        path: &str,
+        query: &Query,
+        body: &impl Serialize,
+    ) -> Result<(), ApiError> {
+        let body = serde_json::to_value(body).expect("request bodies always serialize");
+        self.send(Method::PUT, path, query, Some(&body))
+            .await
+            .map(drop)
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        query: &Query,
+        body: Option<&serde_json::Value>,
+    ) -> Result<Response, ApiError> {
         let url = format!("{BASE_URL}{path}");
         let mut refresh = Refresh::IfExpired;
         let mut rate_limit_hits = 0;
 
         loop {
             let token = self.access_token(refresh).await?;
-            let resp = self
+            let mut request = self
                 .http
                 .request(method.clone(), &url)
                 .query(query)
-                .bearer_auth(&token)
-                .send()
-                .await?;
+                .bearer_auth(&token);
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+            let resp = request.send().await?;
 
             // Expired early or revoked: refresh once, then treat a second 401 as fatal.
             if resp.status() == StatusCode::UNAUTHORIZED && refresh == Refresh::IfExpired {

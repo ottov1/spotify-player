@@ -3,6 +3,7 @@
   import Icon from "./components/Icon.svelte";
   import NowPlayingBar from "./components/NowPlayingBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
+  import SpotifyAppForm from "./components/SpotifyAppForm.svelte";
   import { api } from "./lib/api";
   import { library } from "./lib/library.svelte";
   import { player } from "./lib/player.svelte";
@@ -12,12 +13,34 @@
   import ArtistView from "./views/ArtistView.svelte";
   import ArtistsView from "./views/ArtistsView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import SettingsView from "./views/SettingsView.svelte";
 
-  type Boot = { phase: "starting" } | { phase: "ready" } | { phase: "failed"; error: string };
+  type Boot =
+    | { phase: "setup" }
+    | { phase: "starting" }
+    | { phase: "ready" }
+    | { phase: "failed"; error: string };
   let boot = $state<Boot>({ phase: "starting" });
+  let deviceName = $state("");
+
+  // Missing client ID or player key → setup screen, else connect.
+  onMount(async () => {
+    try {
+      const app = await api.spotifyApp();
+      deviceName = app.device_name;
+      if (!app.client_id || !app.player_key_set) {
+        boot = { phase: "setup" };
+        return;
+      }
+      await start();
+    } catch (e) {
+      boot = { phase: "failed", error: String(e) };
+    }
+  });
 
   // Login (browser on first run) → player events → cached library → background sync.
-  onMount(async () => {
+  async function start() {
+    boot = { phase: "starting" };
     try {
       await api.init();
       await player.start();
@@ -27,7 +50,7 @@
     } catch (e) {
       boot = { phase: "failed", error: String(e) };
     }
-  });
+  }
 
   let main: HTMLElement | undefined = $state();
 
@@ -38,16 +61,23 @@
   });
 </script>
 
-{#if boot.phase === "starting"}
+{#if boot.phase === "setup"}
+  <div class="splash">
+    <h1>Connect your Spotify app</h1>
+    <p class="muted">One-time setup. Needs Spotify Premium.</p>
+    <SpotifyAppForm onsaved={start} />
+  </div>
+{:else if boot.phase === "starting"}
   <div class="splash">
     <h1>Connecting to Spotify…</h1>
-    <p class="muted">First run: finish logging in in your browser (two tabs: library, then player).</p>
+    <p class="muted">First run: finish logging in in your browser.</p>
+    <button class="pill" onclick={() => (boot = { phase: "setup" })}>Change client ID</button>
   </div>
 {:else if boot.phase === "failed"}
   <div class="splash">
     <h1>Couldn't start</h1>
     <p class="error">{boot.error}</p>
-    <p class="muted">Check the README for the one-time Spotify app setup.</p>
+    <button class="pill" onclick={() => (boot = { phase: "setup" })}>Change client ID</button>
   </div>
 {:else}
   <div class="shell">
@@ -64,6 +94,15 @@
         <p class="error">{library.error}</p>
       {/if}
 
+      {#if player.state.device === "unpaired"}
+        <p class="notice">
+          <strong>Pair the player once:</strong> open Spotify on your phone or computer (same network), tap the
+          devices icon and pick <strong>{deviceName}</strong>.
+        </p>
+      {:else if player.state.device === "offline"}
+        <p class="notice error">Player stopped: {player.state.error}. Restart the app.</p>
+      {/if}
+
       {#if router.current.name === "search"}
         <SearchView />
       {:else if router.current.name === "albums"}
@@ -74,6 +113,8 @@
         <AlbumView id={router.current.id} />
       {:else if router.current.name === "artist"}
         <ArtistView id={router.current.id} />
+      {:else if router.current.name === "settings"}
+        <SettingsView />
       {/if}
     </main>
 
@@ -123,5 +164,17 @@
 
   .splash h1 {
     font-size: 24px;
+  }
+
+  .notice {
+    margin: 0 0 20px;
+    padding: 12px 16px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  .splash :global(form) {
+    margin-top: 16px;
   }
 </style>

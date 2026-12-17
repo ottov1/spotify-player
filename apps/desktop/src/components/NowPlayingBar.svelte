@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api, clock } from "../lib/api";
   import { player } from "../lib/player.svelte";
+  import { router } from "../lib/router.svelte";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
 
@@ -22,10 +23,27 @@
 <footer>
   <div class="now">
     {#if track}
-      <div class="art"><Cover src={track.image} alt={track.album} /></div>
+      <div class="art"><Cover src={track.image} alt={track.album?.name ?? ""} /></div>
       <div class="meta">
-        <div class="name">{track.name}</div>
-        <div class="artist muted">{track.artists.join(", ")}</div>
+        <div class="name">
+          {#if track.album?.id}
+            {@const albumId = track.album.id}
+            <button class="link" onclick={() => router.push({ name: "album", id: albumId })}>{track.name}</button>
+          {:else}
+            {track.name}
+          {/if}
+        </div>
+        <div class="artist muted">
+          {#each track.artists as artist, i (i)}
+            {#if i > 0},&nbsp;{/if}
+            {#if artist.id}
+              {@const artistId = artist.id}
+              <button class="link" onclick={() => router.push({ name: "artist", id: artistId })}>{artist.name}</button>
+            {:else}
+              {artist.name}
+            {/if}
+          {/each}
+        </div>
       </div>
     {:else}
       <div class="muted idle">Nothing playing</div>

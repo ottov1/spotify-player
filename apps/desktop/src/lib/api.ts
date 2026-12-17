@@ -3,6 +3,14 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+export interface SpotifyApp {
+  client_id: string | null;
+  redirect_uri: string;
+  player_key_set: boolean;
+  device_name: string;
+}
 
 export interface ArtistRef {
   id: string;
@@ -80,26 +88,42 @@ export interface SearchResults {
 
 export type PlayStatus = "stopped" | "loading" | "playing" | "paused";
 
+/** The local Soloist device. "unpaired" until picked once in a Spotify app. */
+export type DeviceStatus = "starting" | "unpaired" | "ready" | "offline";
+
+/** Artist or album of the playing track; id null when the player didn't say. */
+export interface PlayingRef {
+  id: string | null;
+  name: string;
+}
+
 export interface NowPlaying {
   uri: string;
   name: string;
-  artists: string[];
-  album: string;
+  artists: PlayingRef[];
+  album: PlayingRef | null;
   image: string | null;
   duration_ms: number;
 }
 
 export interface PlayerState {
+  device: DeviceStatus;
   status: PlayStatus;
   track: NowPlaying | null;
   position_ms: number;
   volume: number;
+  error: string | null;
 }
 
 const PLAYER_STATE_EVENT = "player-state";
 
 export const api = {
   init: () => invoke<void>("init"),
+  spotifyApp: () => invoke<SpotifyApp>("spotify_app"),
+  /** Null key keeps the saved one. Restarts the app when a session already started. */
+  saveSetup: (clientId: string, playerKey: string | null) =>
+    invoke<void>("save_setup", { clientId, playerKey }),
+  openUrl: (url: string) => openUrl(url),
 
   libraryAlbums: () => invoke<Album[]>("library_albums"),
   libraryArtists: () => invoke<Artist[]>("library_artists"),

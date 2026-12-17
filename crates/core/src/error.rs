@@ -25,4 +25,7 @@ pub enum CoreError {
 
     #[error("playback is disabled in this mode")]
     PlaybackDisabled,
+
+    #[error("player not visible to Spotify yet: pick \"{0}\" once in a Spotify app's device list")]
+    DeviceNotFound(String),
 }

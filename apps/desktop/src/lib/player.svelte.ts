@@ -6,7 +6,14 @@ import { api, type PlayerState } from "./api";
 const TICK_MS = 250;
 
 class Player {
-  state = $state<PlayerState>({ status: "stopped", track: null, position_ms: 0, volume: 50 });
+  state = $state<PlayerState>({
+    device: "starting",
+    status: "stopped",
+    track: null,
+    position_ms: 0,
+    volume: 100,
+    error: null,
+  });
 
   /** Position extrapolated from the last event while playing. */
   position = $state(0);

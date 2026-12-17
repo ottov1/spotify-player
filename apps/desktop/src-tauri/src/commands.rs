@@ -1,11 +1,15 @@
 //! Thin mapping from UI calls to core services. Errors cross the bridge as strings.
 
-use std::fmt::Display;
+use std::{
+    fmt::Display,
+    sync::atomic::{AtomicBool, Ordering},
+};
 
 use player_core::{
-    Album, AlbumDetail, Artist, ArtistDetail, Core, CoreConfig, Features, PlayerState,
-    SearchResults, Track,
+    Album, AlbumDetail, Artist, ArtistDetail, Core, CoreConfig, DEVICE_NAME, Features, PlayerState,
+    SearchResults, Track, WEB_REDIRECT_URI,
 };
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::OnceCell;
 
@@ -17,6 +21,15 @@ type CmdResult<T> = Result<T, String>;
 #[derive(Default)]
 pub struct AppState {
     core: OnceCell<Core>,
+    /// Set once `init` runs: a running or pending Core holds the old client ID.
+    started: AtomicBool,
+}
+
+impl AppState {
+    /// The started Core, for app-side integrations (media keys).
+    pub(crate) fn core(&self) -> Option<&Core> {
+        self.core.get()
+    }
 }
 
 fn core<'a>(state: &'a State<'_, AppState>) -> CmdResult<&'a Core> {
@@ -33,16 +46,71 @@ fn err(e: impl Display) -> String {
 /// Logs in (browser on first run), starts the player, and begins streaming player state.
 #[tauri::command]
 pub async fn init(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    state.started.store(true, Ordering::SeqCst);
     state
         .core
         .get_or_try_init(|| async {
             let core = Core::start(CoreConfig::load()?, Features::Full).await?;
             forward_player_state(&app, &core)?;
+            crate::media::start(&app, &core)?;
             Ok::<_, player_core::CoreError>(core)
         })
         .await
         .map_err(err)?;
     Ok(())
+}
+
+/// What the setup screen shows: current client ID (null on first run), the URI to register,
+/// and whether the Soloist API key is saved (the key itself never goes back to the UI).
+#[derive(Serialize)]
+pub struct SpotifyApp {
+    client_id: Option<String>,
+    redirect_uri: &'static str,
+    player_key_set: bool,
+    device_name: &'static str,
+}
+
+#[tauri::command]
+pub fn spotify_app() -> CmdResult<SpotifyApp> {
+    Ok(SpotifyApp {
+        client_id: CoreConfig::client_id().map_err(err)?,
+        redirect_uri: WEB_REDIRECT_URI,
+        player_key_set: CoreConfig::has_player_key().map_err(err)?,
+        device_name: DEVICE_NAME,
+    })
+}
+
+/// Saves the client ID and, when given, the Soloist key (first save downloads Soloist).
+/// Restarts the app if a Core already started with the old settings.
+#[tauri::command]
+pub async fn save_setup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    client_id: String,
+    player_key: Option<String>,
+) -> CmdResult<()> {
+    CoreConfig::save_client_id(&client_id).map_err(err)?;
+    if let Some(key) = player_key.filter(|k| !k.trim().is_empty()) {
+        CoreConfig::save_player_key(&key).await.map_err(err)?;
+    }
+
+    if !state.started.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    stop_player(&state);
+    app.restart()
+}
+
+/// Stops the Soloist child process. Process exit skips destructors, so call this first.
+pub fn stop_player(state: &AppState) {
+    let Some(core) = state.core.get() else { return };
+    let Ok(playback) = core.playback() else {
+        return;
+    };
+
+    if let Err(e) = playback.shutdown() {
+        log::warn!("stopping player: {e}");
+    }
 }
 
 /// Pushes every PlayerState change to the UI as a `player-state` event.
@@ -124,6 +192,7 @@ pub async fn play_track(state: State<'_, AppState>, track: Track) -> CmdResult<(
         .playback()
         .map_err(err)?
         .play_track(&track)
+        .await
         .map_err(err)
 }
 

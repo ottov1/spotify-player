@@ -8,12 +8,17 @@
 
 mod print;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
-use player_core::{Core, CoreConfig, Features, PlaybackService};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use player_core::{Core, CoreConfig, DeviceStatus, Features, PlaybackService, PlayerState};
+use tokio::{
+    io::{AsyncBufReadExt, BufReader},
+    sync::watch,
+};
 
 const VOLUME_STEP: u8 = 10;
+
+const PAIR_HINT: &str = "Pair once: open Spotify on your phone or computer (same network), pick this device from the device list.";
 
 #[derive(Parser)]
 #[command(about = "Spotify library + player")]
@@ -82,14 +87,16 @@ async fn main() -> Result<()> {
 
 /// Starts playback, prints state changes, and reads one-letter commands until `q`.
 async fn play(playback: &PlaybackService, album_uri: &str, track: Option<String>) -> Result<()> {
+    let mut state = playback.state();
+    wait_paired(&mut state).await?;
+
     match track {
-        Some(track_uri) => playback.play_album_from(album_uri, &track_uri)?,
+        Some(track_uri) => playback.play_album_from(album_uri, &track_uri).await?,
         None => playback.play_album(album_uri)?,
     }
 
     println!("[enter/p] pause/play  [n] next  [b] back  [+/-] volume  [q] quit");
 
-    let mut state = playback.state();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
 
     loop {
@@ -117,4 +124,24 @@ async fn play(playback: &PlaybackService, album_uri: &str, track: Option<String>
 
     playback.shutdown()?;
     Ok(())
+}
+
+/// The player can't take commands until it is paired and logged in.
+async fn wait_paired(state: &mut watch::Receiver<PlayerState>) -> Result<()> {
+    let mut hinted = false;
+
+    loop {
+        let current = state.borrow_and_update().clone();
+        match current.device {
+            DeviceStatus::Ready => return Ok(()),
+            DeviceStatus::Offline => bail!("player stopped: {}", current.error.unwrap_or_default()),
+            DeviceStatus::Unpaired if !hinted => {
+                println!("{PAIR_HINT}");
+                hinted = true;
+            }
+            _ => {}
+        }
+
+        state.changed().await?;
+    }
 }

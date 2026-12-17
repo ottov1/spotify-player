@@ -5,5 +5,4 @@ edition.workspace = true
 
 [dependencies]
 rusqlite.workspace = true
-keyring.workspace = true
 thiserror.workspace = true

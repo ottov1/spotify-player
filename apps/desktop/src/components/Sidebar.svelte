@@ -31,6 +31,11 @@
     {library.syncing ? "Syncing…" : "Sync library"}
   </button>
 
+  <button class="item small" class:active={section === "settings"} onclick={() => router.root({ name: "settings" })}>
+    <Icon name="gear" size={18} />
+    Settings
+  </button>
+
   <button class="item small" onclick={() => theme.toggle()}>
     <Icon name={theme.current === "light" ? "moon" : "sun"} size={18} />
     {theme.current === "light" ? "Dark mode" : "Light mode"}

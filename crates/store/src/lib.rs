@@ -1,4 +1,4 @@
-//! Driver for local persistence: library cache (SQLite) and secrets (macOS Keychain).
+//! Driver for local persistence: library cache (SQLite) and secrets (private file).
 
 mod library;
 mod secrets;
@@ -11,6 +11,6 @@ pub enum StoreError {
     #[error("sqlite: {0}")]
     Sqlite(#[from] rusqlite::Error),
 
-    #[error("keychain: {0}")]
-    Keychain(#[from] keyring::Error),
+    #[error("secret file: {0}")]
+    Io(#[from] std::io::Error),
 }
