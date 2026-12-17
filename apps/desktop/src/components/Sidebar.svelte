@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { isTyping } from "../lib/keys";
   import { library } from "../lib/library.svelte";
   import { router, type Route } from "../lib/router.svelte";
   import { theme } from "../lib/theme.svelte";
@@ -14,9 +15,10 @@
   // Album/artist pages keep their parent section highlighted.
   const section = $derived(router.stack[0].name);
 
-  /** ⌘1 → first section, ⌘2 → second, … */
+  /** ⌘1 → first section, ⌘2 → second, … Bare digits too, except while typing. */
   function onKeydown(e: KeyboardEvent) {
-    if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+    if (e.altKey || e.ctrlKey || e.shiftKey) return;
+    if (!e.metaKey && isTyping(e)) return;
 
     const index = Number(e.key) - 1;
     const target = SECTIONS[index];
