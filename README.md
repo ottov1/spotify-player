@@ -29,9 +29,26 @@ The app downloads Soloist from Spotify's CDN into the data dir (`bin/soloist`). 
 after 90 days; an expired build is re-downloaded on the next start.
 
 Soloist keeps running across app restarts (dev rebuilds, crashes), so playback continues; the app
-reconnects to it. Quitting the app stops it; the next launch pulls the last session back, paused,
-unless another device is playing. Volume is remembered (100% until changed). Soloist's log:
+reconnects to it. Quitting the app stops it; the next launch pulls the last session back, paused
+at the same position, unless another device is playing. Volume is remembered (100% until changed). Soloist's log:
 `soloist/soloist.log` in the data dir.
+
+## Using the app
+
+- **Queue** (default view): play history (last 50, any device), now playing, then the upcoming
+  queue including autoplay, in one scrolling list.
+- **Albums / Artists**: saved albums and followed artists. A heart marks saved albums and followed
+  artists elsewhere (artist pages, search, album header, queue, now-playing bar).
+- **Search**: library hits first, then the catalog.
+- macOS Now Playing and media keys control playback. Window size and position are remembered.
+
+| Shortcut | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `1`–`4` or `⌘1`–`⌘4` | Queue, Albums, Artists, Search |
+| `⌘L` | Focus search |
+
+Bare keys are ignored while typing in a text field.
 
 ## Run
 
