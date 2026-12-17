@@ -19,7 +19,7 @@ use std::{path::PathBuf, sync::Mutex};
 
 use tokio::sync::{broadcast, mpsc};
 
-pub use event::{EngineEvent, EntityRef, Status, TrackInfo};
+pub use event::{EngineEvent, EntityRef, QueueSource, QueuedTrack, Status, TrackInfo};
 
 use protocol::Command;
 

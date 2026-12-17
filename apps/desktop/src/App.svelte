@@ -13,6 +13,7 @@
   import ArtistView from "./views/ArtistView.svelte";
   import ArtistsView from "./views/ArtistsView.svelte";
   import SearchView from "./views/SearchView.svelte";
+  import QueueView from "./views/QueueView.svelte";
   import SettingsView from "./views/SettingsView.svelte";
 
   type Boot =
@@ -113,6 +114,8 @@
         <AlbumView id={router.current.id} />
       {:else if router.current.name === "artist"}
         <ArtistView id={router.current.id} />
+      {:else if router.current.name === "queue"}
+        <QueueView />
       {:else if router.current.name === "settings"}
         <SettingsView />
       {/if}

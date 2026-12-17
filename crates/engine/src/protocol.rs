@@ -29,6 +29,10 @@ pub(crate) enum Command {
     GetAuthState,
     /// Needs login; answered with a `playback_state` event.
     GetState,
+    /// Answered with `queue_changed`. Limit 0 means every entry.
+    GetQueue {
+        limit: u32,
+    },
 }
 
 #[derive(Serialize)]
@@ -79,7 +83,11 @@ pub(crate) enum Event {
     Error {
         message: String,
     },
-    /// queue_changed, context_changed, options_changed, device_changed: unused for now.
+    QueueChanged {
+        #[serde(default)]
+        upcoming: Vec<QueueEntry>,
+    },
+    /// context_changed, options_changed, device_changed: unused for now.
     #[serde(other)]
     Other,
 }
@@ -91,6 +99,29 @@ pub enum Status {
     Playing,
     Paused,
     Buffering,
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct QueueEntry {
+    /// Stable entry id when available, else the item URI.
+    #[serde(default)]
+    pub uid: String,
+    pub source: QueueSource,
+    pub item: Entity,
+}
+
+/// Why an entry is queued.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueSource {
+    /// Rest of the playing album/playlist.
+    Context,
+    /// Added by the user.
+    Queue,
+    /// Spotify's picks after the context ends.
+    Autoplay,
     #[serde(other)]
     Unknown,
 }
@@ -195,7 +226,14 @@ mod tests {
         assert_eq!(item.name(), "Song");
         assert_eq!(item.decorations.creators[0].entity.name(), "Band");
 
-        let json = r#"{"type":"queue_changed","previous":[],"upcoming":[]}"#;
+        let json = r#"{"type":"queue_changed","previous":[],"upcoming":[
+            {"uid":"u1","source":"autoplay","item":{"uri":"spotify:track:2","entity_type":"track","decorations":{}}}]}"#;
+        let Event::QueueChanged { upcoming } = serde_json::from_str(json).unwrap() else {
+            panic!("expected queue_changed");
+        };
+        assert_eq!(upcoming[0].source, QueueSource::Autoplay);
+
+        let json = r#"{"type":"options_changed","options":{}}"#;
         let event: Event = serde_json::from_str(json).unwrap();
         assert!(matches!(event, Event::Other));
     }

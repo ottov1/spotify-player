@@ -2,7 +2,9 @@
 
 use spotify_api as api;
 
-use crate::domain::{Album, AlbumRef, Artist, ArtistRef, Track};
+use crate::domain::{
+    Album, AlbumRef, Artist, ArtistRef, HistoryItem, NowPlaying, PlayingRef, Track,
+};
 
 /// Grid tiles render at ~300px; Spotify returns 640/300/64px variants, widest first.
 const TARGET_IMAGE_WIDTH: u32 = 300;
@@ -63,6 +65,35 @@ pub fn artist(a: &api::Artist) -> Artist {
         name: a.name.clone(),
         image: pick_image(&a.images),
         genres: a.genres.clone(),
+    }
+}
+
+pub fn history_item(h: &api::PlayHistory) -> HistoryItem {
+    let t = &h.track;
+    let artists = t
+        .track
+        .artists
+        .iter()
+        .map(|a| PlayingRef {
+            id: Some(a.id.clone()),
+            name: a.name.clone(),
+        })
+        .collect();
+    let album = PlayingRef {
+        id: Some(t.album.id.clone()),
+        name: t.album.name.clone(),
+    };
+
+    HistoryItem {
+        played_at: h.played_at.clone(),
+        track: NowPlaying {
+            uri: t.track.uri.clone(),
+            name: t.track.name.clone(),
+            artists,
+            album: Some(album),
+            image: pick_image(&t.album.images),
+            duration_ms: t.track.duration_ms,
+        },
     }
 }
 

@@ -10,14 +10,18 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use engine::{Engine, EngineEvent, EntityRef, Startup, Status};
+use engine::{Engine, EngineEvent, EntityRef, QueuedTrack, Startup, Status, TrackInfo};
 use spotify_api::{AfterTransfer, WebApi};
 use tokio::sync::{broadcast::error::RecvError, watch};
 
 use crate::{
-    domain::{DeviceStatus, ItemKind, NowPlaying, PlayStatus, PlayerState, PlayingRef, Track},
+    domain::{
+        DeviceStatus, HistoryItem, ItemKind, NowPlaying, PlayStatus, PlayerState, PlayingRef,
+        QueueItem, QueueSource, Track,
+    },
     error::CoreError,
     library::{id_of, kind_of},
+    mapping,
 };
 
 /// A freshly logged-in device can take a moment to show up in the Web API device list.
@@ -79,6 +83,12 @@ impl PlaybackService {
             .start_playback(&device_id, album_uri, Some(track_uri))
             .await?;
         Ok(())
+    }
+
+    /// Last 50 played tracks on any device, newest first.
+    pub async fn history(&self) -> Result<Vec<HistoryItem>, CoreError> {
+        let items = self.api.recently_played().await?;
+        Ok(items.iter().map(mapping::history_item).collect())
     }
 
     pub fn toggle(&self) -> Result<(), CoreError> {
@@ -195,19 +205,9 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
         }
         EngineEvent::TrackChanged(t) => {
             state.position_ms = 0;
-            state.track = Some(NowPlaying {
-                uri: t.uri,
-                name: t.name,
-                artists: t
-                    .artists
-                    .iter()
-                    .map(|a| playing_ref(a, ItemKind::Artist))
-                    .collect(),
-                album: t.album.as_ref().map(|a| playing_ref(a, ItemKind::Album)),
-                image: t.cover_url,
-                duration_ms: t.duration_ms,
-            });
+            state.track = Some(now_playing(t));
         }
+        EngineEvent::Queue(entries) => state.queue = entries.into_iter().map(queue_item).collect(),
         EngineEvent::Status(status) => state.status = play_status(status),
         EngineEvent::Position {
             position_ms,
@@ -224,6 +224,36 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
             state.status = PlayStatus::Stopped;
             state.error = Some(reason);
         }
+    }
+}
+
+fn now_playing(t: TrackInfo) -> NowPlaying {
+    NowPlaying {
+        artists: t
+            .artists
+            .iter()
+            .map(|a| playing_ref(a, ItemKind::Artist))
+            .collect(),
+        album: t.album.as_ref().map(|a| playing_ref(a, ItemKind::Album)),
+        uri: t.uri,
+        name: t.name,
+        image: t.cover_url,
+        duration_ms: t.duration_ms,
+    }
+}
+
+/// Unknown sources count as user-queued: shown, never mislabeled as autoplay.
+fn queue_item(q: QueuedTrack) -> QueueItem {
+    let source = match q.source {
+        engine::QueueSource::Context => QueueSource::Context,
+        engine::QueueSource::Autoplay => QueueSource::Autoplay,
+        engine::QueueSource::Queue | engine::QueueSource::Unknown => QueueSource::Queue,
+    };
+
+    QueueItem {
+        uid: q.uid,
+        source,
+        track: now_playing(q.track),
     }
 }
 

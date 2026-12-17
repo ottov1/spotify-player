@@ -5,8 +5,11 @@ use serde::Serialize;
 use crate::{
     client::WebApi,
     error::ApiError,
-    model::{Device, Devices, Playback},
+    model::{CursorPage, Device, Devices, PlayHistory, Playback},
 };
+
+/// Recently played returns at most 50 per request.
+const RECENTLY_PLAYED_MAX: u32 = 50;
 
 /// Whether a transferred session keeps playing on the new device.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -50,6 +53,13 @@ impl WebApi {
             play: after == AfterTransfer::Play,
         };
         self.put_json("/me/player", &[], &body).await
+    }
+
+    /// Newest first, across all devices. Spotify adds a track after ~30 s of play.
+    pub async fn recently_played(&self) -> Result<Vec<PlayHistory>, ApiError> {
+        let query = [("limit", RECENTLY_PLAYED_MAX.to_string())];
+        let page: CursorPage<PlayHistory> = self.get("/me/player/recently-played", &query).await?;
+        Ok(page.items)
     }
 
     pub async fn devices(&self) -> Result<Vec<Device>, ApiError> {

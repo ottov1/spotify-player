@@ -4,6 +4,7 @@ export type Route =
   | { name: "search" }
   | { name: "albums" }
   | { name: "artists" }
+  | { name: "queue" }
   | { name: "settings" }
   | { name: "album"; id: string }
   | { name: "artist"; id: string };

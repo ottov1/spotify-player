@@ -1,6 +1,7 @@
 // Live player state from Rust events, with smooth position between 1s ticks.
 
 import { api, type PlayerState } from "./api";
+import { history } from "./history.svelte";
 
 /** UI refresh rate for the progress bar. */
 const TICK_MS = 250;
@@ -12,6 +13,7 @@ class Player {
     track: null,
     position_ms: 0,
     volume: 100,
+    queue: [],
     error: null,
   });
 
@@ -27,6 +29,10 @@ class Player {
   }
 
   #apply(s: PlayerState) {
+    // The track that just ended moves into history right away.
+    const previous = this.state.track;
+    if (previous && previous.uri !== s.track?.uri) history.trackEnded(previous);
+
     this.state = s;
     this.position = s.position_ms;
     this.#receivedAt = performance.now();

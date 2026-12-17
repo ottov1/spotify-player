@@ -6,8 +6,8 @@ use std::{
 };
 
 use player_core::{
-    Album, AlbumDetail, Artist, ArtistDetail, Core, CoreConfig, DEVICE_NAME, Features, PlayerState,
-    SearchResults, Track, WEB_REDIRECT_URI,
+    Album, AlbumDetail, Artist, ArtistDetail, Core, CoreConfig, DEVICE_NAME, Features, HistoryItem,
+    PlayerState, SearchResults, Track, WEB_REDIRECT_URI,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -226,6 +226,17 @@ pub async fn set_volume(state: State<'_, AppState>, percent: u8) -> CmdResult<()
         .playback()
         .map_err(err)?
         .set_volume(percent)
+        .map_err(err)
+}
+
+/// Last 50 played tracks on any device, newest first.
+#[tauri::command]
+pub async fn history(state: State<'_, AppState>) -> CmdResult<Vec<HistoryItem>> {
+    core(&state)?
+        .playback()
+        .map_err(err)?
+        .history()
+        .await
         .map_err(err)
 }
 

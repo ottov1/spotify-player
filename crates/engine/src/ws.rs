@@ -19,6 +19,12 @@ use crate::{
     volume,
 };
 
+/// Unrequested `queue_changed` broadcasts carry at most this many entries.
+const QUEUE_BROADCAST_CAP: usize = 10;
+
+/// `get_queue` limit meaning "all entries".
+const QUEUE_ALL: u32 = 0;
+
 /// Connects and starts both tasks. They end when the socket closes.
 /// `data_dir` is Soloist's: volume is saved there, its log read on close.
 pub(crate) async fn connect(
@@ -43,6 +49,9 @@ pub(crate) async fn connect(
     });
 
     tokio::spawn(async move {
+        // Set while a full `get_queue` is in flight, so its reply doesn't trigger another.
+        let mut awaiting_full_queue = false;
+
         while let Some(frame) = stream.next().await {
             let text = match frame {
                 Ok(Message::Text(text)) => text,
@@ -61,6 +70,17 @@ pub(crate) async fn connect(
             // Logged in (now, or after pairing): fetch a full snapshot. Asking earlier is an error.
             if let Event::AuthState { logged_in: true } = event {
                 let _ = snapshot_requests.send(Command::GetState);
+                let _ = snapshot_requests.send(Command::GetQueue { limit: QUEUE_ALL });
+                awaiting_full_queue = true;
+            }
+
+            // A capped broadcast may hide entries (autoplay comes last): fetch them all.
+            if let Event::QueueChanged { upcoming } = &event {
+                let full_reply = std::mem::take(&mut awaiting_full_queue);
+                if !full_reply && upcoming.len() >= QUEUE_BROADCAST_CAP {
+                    let _ = snapshot_requests.send(Command::GetQueue { limit: QUEUE_ALL });
+                    awaiting_full_queue = true;
+                }
             }
 
             // Err only means no subscribers yet: fine to drop.

@@ -88,6 +88,21 @@ export interface SearchResults {
 
 export type PlayStatus = "stopped" | "loading" | "playing" | "paused";
 
+/** Why a track is queued: rest of the album, added by you, or Spotify's autoplay picks. */
+export type QueueSource = "context" | "queue" | "autoplay";
+
+export interface QueueItem {
+  uid: string;
+  source: QueueSource;
+  track: NowPlaying;
+}
+
+/** A finished track; `played_at` is ISO-8601 UTC. */
+export interface HistoryItem {
+  played_at: string;
+  track: NowPlaying;
+}
+
 /** The local Soloist device. "unpaired" until picked once in a Spotify app. */
 export type DeviceStatus = "starting" | "unpaired" | "ready" | "offline";
 
@@ -112,6 +127,8 @@ export interface PlayerState {
   track: NowPlaying | null;
   position_ms: number;
   volume: number;
+  /** Upcoming tracks after the current one, in play order. */
+  queue: QueueItem[];
   error: string | null;
 }
 
@@ -144,6 +161,8 @@ export const api = {
   seek: (positionMs: number) => invoke<void>("seek", { positionMs }),
   setVolume: (percent: number) => invoke<void>("set_volume", { percent }),
   playerState: () => invoke<PlayerState>("player_state"),
+  /** Newest first, last 50, any device. */
+  history: () => invoke<HistoryItem[]>("history"),
 
   onPlayerState: (cb: (s: PlayerState) => void): Promise<UnlistenFn> =>
     listen<PlayerState>(PLAYER_STATE_EVENT, (e) => cb(e.payload)),
