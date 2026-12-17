@@ -1,5 +1,7 @@
 //! Domain types shared with apps (CLI, desktop UI). No Spotify JSON or librespot types leak past here.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -168,7 +170,12 @@ pub struct PlayerState {
     pub device: DeviceStatus,
     pub status: PlayStatus,
     pub track: Option<NowPlaying>,
+    /// Position at `position_at_ms`. Stale on its own: use [`PlayerState::position_now`].
     pub position_ms: u32,
+    /// Unix epoch ms when `position_ms` was measured, e.g. `1797501953312`.
+    pub position_at_ms: u64,
+    /// How fast position advances after that: 1.0 playing, 0.0 paused.
+    pub position_speed: f64,
     /// 0–100.
     pub volume: u8,
     /// Upcoming tracks after the current one, in play order.
@@ -187,9 +194,32 @@ impl Default for PlayerState {
             status: PlayStatus::default(),
             track: None,
             position_ms: 0,
+            position_at_ms: 0,
+            position_speed: 0.0,
             volume: INITIAL_VOLUME,
             queue: Vec::new(),
             error: None,
         }
     }
+}
+
+impl PlayerState {
+    /// Position extrapolated to now: `pos + (now - at) * speed`, capped at the track length.
+    pub fn position_now(&self) -> u32 {
+        let elapsed = now_ms().saturating_sub(self.position_at_ms) as f64;
+        let position = self.position_ms + (elapsed * self.position_speed) as u32;
+
+        match &self.track {
+            Some(t) if t.duration_ms > 0 => position.min(t.duration_ms),
+            _ => position,
+        }
+    }
+}
+
+/// Wall clock as Unix epoch ms, the same clock Soloist anchors positions to.
+pub(crate) fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }

@@ -122,7 +122,7 @@ fn set_metadata(controls: &mut MediaControls, state: &PlayerState) {
 
 fn playback(state: &PlayerState) -> MediaPlayback {
     let progress = Some(MediaPosition(Duration::from_millis(
-        state.position_ms.into(),
+        state.position_now().into(),
     )));
     match state.status {
         PlayStatus::Playing => MediaPlayback::Playing { progress },
