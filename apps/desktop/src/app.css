@@ -110,6 +110,36 @@ img {
   background: var(--surface-2);
 }
 
+/* Icon-only round button; `title` names the action. */
+.round-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.round-btn:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.round-btn.primary {
+  width: 48px;
+  height: 48px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.round-btn.primary:hover {
+  filter: brightness(1.05);
+}
+
 .pill.primary {
   background: var(--accent);
   border-color: var(--accent);

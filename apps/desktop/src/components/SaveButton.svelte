@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Heart toggle for saving albums / following artists.
+  // Heart toggle for saving albums / following artists. Icon only; labels name it on hover.
   import { library } from "../lib/library.svelte";
   import Icon from "./Icon.svelte";
 
@@ -21,9 +21,15 @@
   }
 </script>
 
-<button class="pill" class:saved disabled={busy} onclick={toggle}>
-  <Icon name="heart" size={16} filled={saved} />
-  {saved ? labels.on : labels.off}
+<button
+  class="round-btn"
+  class:saved
+  disabled={busy}
+  title={saved ? labels.on : labels.off}
+  aria-label={saved ? labels.on : labels.off}
+  onclick={toggle}
+>
+  <Icon name="heart" size={20} filled={saved} />
 </button>
 
 <style>
