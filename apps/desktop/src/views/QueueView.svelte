@@ -110,6 +110,17 @@
             {artist.name}
           {/if}
         {/each}
+        {#if track.album}
+          {@const album = track.album}
+          &nbsp;·&nbsp;
+          {#if album.id}
+            {@const albumId = album.id}
+            <button class="link" onclick={() => router.push({ name: "album", id: albumId })}>{album.name}</button>
+            <LikedMark kind="album" id={albumId} />
+          {:else}
+            {album.name}
+          {/if}
+        {/if}
       </div>
     </div>
 

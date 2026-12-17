@@ -6,6 +6,7 @@
   import Cover from "./Cover.svelte";
   import LikedMark from "./LikedMark.svelte";
   import Icon from "./Icon.svelte";
+  import VolumeControl from "./VolumeControl.svelte";
 
   const track = $derived(player.state.track);
   const playing = $derived(player.state.status === "playing");
@@ -94,24 +95,14 @@
     </div>
   </div>
 
-  <div class="volume">
-    <Icon name="volume" size={18} />
-    <input
-      type="range"
-      min="0"
-      max="100"
-      value={player.state.volume}
-      style="--pct: {player.state.volume}%"
-      onchange={(e) => api.setVolume(Number(e.currentTarget.value))}
-    />
-  </div>
+  <VolumeControl />
 </footer>
 
 <style>
   footer {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: 1fr minmax(320px, 1.4fr) 1fr;
+    grid-template-columns: 1.5fr minmax(320px, 2.5fr) 1fr;
     align-items: center;
     gap: 16px;
     height: 84px;
@@ -205,18 +196,6 @@
     color: var(--text-3);
     font-variant-numeric: tabular-nums;
     text-align: center;
-  }
-
-  .volume {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 8px;
-    color: var(--text-2);
-  }
-
-  .volume input {
-    width: 110px;
   }
 
   /* Slim slider with a filled track up to --pct. */
