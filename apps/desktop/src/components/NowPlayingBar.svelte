@@ -60,6 +60,11 @@
             {/if}
           {/each}
         </div>
+        {#if player.state.device_name}
+          <div class="device" title="Playing on {player.state.device_name}">
+            <Icon name="volume" size={12} /> {player.state.device_name}
+          </div>
+        {/if}
       </div>
     {:else}
       <div class="muted idle">Nothing playing</div>
@@ -68,7 +73,7 @@
 
   <div class="center">
     <div class="controls">
-      <button class="ctl" title="Previous" disabled={!track} onclick={() => api.prev()}>
+      <button class="ctl prev" title="Previous" disabled={!track} onclick={() => api.prev()}>
         <Icon name="prev" />
       </button>
       <button class="ctl main" title={playing ? "Pause" : "Play"} disabled={!track} onclick={() => api.toggle()}>
@@ -95,7 +100,7 @@
     </div>
   </div>
 
-  <VolumeControl />
+  <div class="volume-slot"><VolumeControl /></div>
 </footer>
 
 <style>
@@ -140,6 +145,18 @@
 
   .artist {
     font-size: 13px;
+  }
+
+  /* Remote device being controlled. */
+  .device {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .center {
@@ -226,5 +243,39 @@
 
   .idle {
     font-size: 13px;
+  }
+
+  /* Phone layout: mini-player. Cover, title, play/next; progress as a thin top edge. */
+  :global(.compact) footer {
+    position: relative;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    height: 64px;
+    padding: 0 12px;
+  }
+
+  :global(.compact) .art {
+    width: 44px;
+  }
+
+  :global(.compact) .center {
+    gap: 0;
+  }
+
+  :global(.compact) .controls {
+    gap: 12px;
+  }
+
+  :global(.compact) .prev,
+  :global(.compact) .time,
+  :global(.compact) .volume-slot {
+    display: none;
+  }
+
+  :global(.compact) .progress {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
   }
 </style>

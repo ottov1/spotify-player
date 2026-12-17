@@ -71,6 +71,11 @@ pub struct EngineConfig {
     pub cache_dir: PathBuf,
 }
 
+/// Whether Spotify ships a Soloist build for this OS/CPU (e.g. no Intel Mac build).
+pub fn supported() -> bool {
+    install::supported()
+}
+
 /// Downloaded binary and saved API key, without starting playback.
 pub struct Installation {
     bin_dir: PathBuf,

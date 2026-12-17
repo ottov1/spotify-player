@@ -4,11 +4,14 @@
   import NowPlayingBar from "./components/NowPlayingBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import SpotifyAppForm from "./components/SpotifyAppForm.svelte";
-  import { api } from "./lib/api";
+  import TabBar from "./components/TabBar.svelte";
+  import { api, type PlayerKind } from "./lib/api";
   import { history } from "./lib/history.svelte";
+  import { layout } from "./lib/layout.svelte";
   import { library } from "./lib/library.svelte";
   import { player } from "./lib/player.svelte";
   import { router } from "./lib/router.svelte";
+  import { onSectionKey } from "./lib/sections";
   import AlbumView from "./views/AlbumView.svelte";
   import AlbumsView from "./views/AlbumsView.svelte";
   import ArtistView from "./views/ArtistView.svelte";
@@ -24,13 +27,16 @@
     | { phase: "failed"; error: string };
   let boot = $state<Boot>({ phase: "starting" });
   let deviceName = $state("");
+  let playerKind = $state<PlayerKind>("soloist");
 
   // Missing client ID or player key → setup screen, else connect.
   onMount(async () => {
     try {
       const app = await api.spotifyApp();
       deviceName = app.device_name;
-      if (!app.client_id || !app.player_key_set) {
+      playerKind = app.player;
+      const needsKey = app.player === "soloist" && !app.player_key_set;
+      if (!app.client_id || needsKey) {
         boot = { phase: "setup" };
         return;
       }
@@ -65,6 +71,8 @@
   });
 </script>
 
+<svelte:window onkeydown={(e) => boot.phase === "ready" && onSectionKey(e)} />
+
 {#if boot.phase === "setup"}
   <div class="splash">
     <h1>Connect your Spotify app</h1>
@@ -84,8 +92,10 @@
     <button class="pill" onclick={() => (boot = { phase: "setup" })}>Change client ID</button>
   </div>
 {:else}
-  <div class="shell">
-    <Sidebar />
+  <div class="shell" class:compact={layout.compact}>
+    {#if !layout.compact}
+      <Sidebar />
+    {/if}
 
     <main bind:this={main}>
       {#if router.canGoBack}
@@ -98,7 +108,12 @@
         <p class="error">{library.error}</p>
       {/if}
 
-      {#if player.state.device === "unpaired"}
+      {#if player.state.device === "unpaired" && playerKind === "connect"}
+        <p class="notice">
+          <strong>No Spotify device is open.</strong> Start Spotify on your phone, a speaker or a computer to control
+          it from here.
+        </p>
+      {:else if player.state.device === "unpaired"}
         <p class="notice">
           <strong>Pair the player once:</strong> open Spotify on your phone or computer (same network), tap the
           devices icon and pick <strong>{deviceName}</strong>.
@@ -125,6 +140,10 @@
     </main>
 
     <NowPlayingBar />
+
+    {#if layout.compact}
+      <TabBar />
+    {/if}
   </div>
 {/if}
 
@@ -140,6 +159,16 @@
     overflow-y: auto;
     padding: 28px 36px 40px;
     min-width: 0;
+  }
+
+  /* Phone layout: content, mini-player, tab bar stacked. */
+  .shell.compact {
+    grid-template-columns: 1fr;
+    grid-template-rows: 1fr auto auto;
+  }
+
+  .compact main {
+    padding: 16px 16px 24px;
   }
 
   .back {

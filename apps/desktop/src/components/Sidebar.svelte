@@ -1,44 +1,13 @@
 <script lang="ts">
-  import { isTyping } from "../lib/keys";
   import { library } from "../lib/library.svelte";
-  import { router, type Route } from "../lib/router.svelte";
-  import { searchFocus } from "../lib/search.svelte";
+  import { router } from "../lib/router.svelte";
+  import { SECTIONS } from "../lib/sections";
   import { theme } from "../lib/theme.svelte";
-  import Icon, { type IconName } from "./Icon.svelte";
-
-  const SECTIONS: { route: Route; label: string; icon: IconName }[] = [
-    { route: { name: "queue" }, label: "Queue", icon: "queue" },
-    { route: { name: "albums" }, label: "Albums", icon: "album" },
-    { route: { name: "artists" }, label: "Artists", icon: "artist" },
-    { route: { name: "search" }, label: "Search", icon: "search" },
-  ];
+  import Icon from "./Icon.svelte";
 
   // Album/artist pages keep their parent section highlighted.
   const section = $derived(router.stack[0].name);
-
-  /** ⌘1 → first section, ⌘2 → second, … Bare digits too, except while typing. */
-  function onKeydown(e: KeyboardEvent) {
-    if (e.altKey || e.ctrlKey || e.shiftKey) return;
-    if (!e.metaKey && isTyping(e)) return;
-
-    // ⌘L: jump to search, like the Spotify app.
-    if (e.metaKey && e.key.toLowerCase() === "l") {
-      e.preventDefault();
-      router.root({ name: "search" });
-      searchFocus.request();
-      return;
-    }
-
-    const index = Number(e.key) - 1;
-    const target = SECTIONS[index];
-    if (!target) return;
-
-    e.preventDefault();
-    router.root(target.route);
-  }
 </script>
-
-<svelte:window onkeydown={onKeydown} />
 
 <nav>
   <div class="brand">Player</div>

@@ -8,9 +8,15 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 /** Used by "Search web" buttons; the query is appended URL-encoded. */
 const WEB_SEARCH_URL = "https://www.google.com/search?q=";
 
+/** Where audio plays: Soloist on this computer, or remote control of any Spotify device. */
+export type PlayerKind = "soloist" | "connect";
+
 export interface SpotifyApp {
   client_id: string | null;
   redirect_uri: string;
+  player: PlayerKind;
+  /** False where Spotify ships no Soloist build (e.g. Intel Macs). */
+  soloist_supported: boolean;
   player_key_set: boolean;
   device_name: string;
 }
@@ -98,7 +104,8 @@ export interface SearchResults {
 export type PlayStatus = "stopped" | "loading" | "playing" | "paused";
 
 /** Why a track is queued: rest of the album, added by you, or Spotify's autoplay picks. */
-export type QueueSource = "context" | "queue" | "autoplay";
+/** "upcoming": source not reported (remote control). */
+export type QueueSource = "context" | "queue" | "autoplay" | "upcoming";
 
 export interface QueueItem {
   uid: string;
@@ -132,6 +139,8 @@ export interface NowPlaying {
 
 export interface PlayerState {
   device: DeviceStatus;
+  /** Remote device being controlled, e.g. "Kitchen speaker"; null for the local player. */
+  device_name: string | null;
   status: PlayStatus;
   track: NowPlaying | null;
   /** Position at `position_at_ms`; extrapolate with `position_speed`. */
@@ -152,8 +161,8 @@ export const api = {
   init: () => invoke<void>("init"),
   spotifyApp: () => invoke<SpotifyApp>("spotify_app"),
   /** Null key keeps the saved one. Restarts the app when a session already started. */
-  saveSetup: (clientId: string, playerKey: string | null) =>
-    invoke<void>("save_setup", { clientId, playerKey }),
+  saveSetup: (clientId: string, player: PlayerKind, playerKey: string | null) =>
+    invoke<void>("save_setup", { clientId, player, playerKey }),
   openUrl: (url: string) => openUrl(url),
 
   libraryAlbums: () => invoke<Album[]>("library_albums"),

@@ -9,6 +9,7 @@
 //!
 //! Soloist is detached from the app: its own process group (terminal Ctrl+C and
 //! dev-server restarts don't reach it) and output to a file (no pipe to break).
+//! Process lookup and signals go through `sysinfo`, not `ps`/`kill`, to stay portable.
 
 use std::{
     fs::File,
@@ -17,6 +18,7 @@ use std::{
     time::Duration,
 };
 
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, Signal, System};
 use tokio::process::{Child, Command};
 
 use crate::EngineError;
@@ -30,6 +32,7 @@ const PID_FILE: &str = "soloist.pid";
 pub(crate) const LOG_FILE: &str = "soloist.log";
 
 /// `process_group(0)`: a new group led by the child itself.
+#[cfg(unix)]
 const OWN_PROCESS_GROUP: i32 = 0;
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -75,7 +78,8 @@ pub(crate) async fn spawn(launch: Launch<'_>) -> Result<Spawned, EngineError> {
     let log_path = launch.data_dir.join(LOG_FILE);
     let log = File::create(&log_path)?;
 
-    let mut child = Command::new(launch.binary)
+    let mut command = Command::new(launch.binary);
+    command
         .arg("--device-name")
         .arg(launch.device_name)
         .arg("--data-dir")
@@ -88,9 +92,13 @@ pub(crate) async fn spawn(launch: Launch<'_>) -> Result<Spawned, EngineError> {
         .arg(WS_BIND)
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
-        .stderr(log)
-        .process_group(OWN_PROCESS_GROUP)
-        .spawn()?;
+        .stderr(log);
+
+    // Windows will need DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP here instead.
+    #[cfg(unix)]
+    command.process_group(OWN_PROCESS_GROUP);
+
+    let mut child = command.spawn()?;
 
     let port_file = launch.data_dir.join(WS_PORT_FILE);
     let polls = STARTUP_TIMEOUT.as_millis() / POLL_INTERVAL.as_millis();
@@ -114,12 +122,20 @@ pub(crate) async fn spawn(launch: Launch<'_>) -> Result<Spawned, EngineError> {
 }
 
 /// SIGTERM so Soloist shuts down cleanly and removes its port files.
+/// Falls back to a hard kill where there are no signals (Windows).
 pub(crate) fn terminate(pid: u32) {
-    let result = std::process::Command::new("kill")
-        .arg(pid.to_string())
-        .status();
-    if let Err(e) = result {
-        log::warn!("could not stop soloist ({pid}): {e}");
+    let Some(system) = load_process(pid) else {
+        return;
+    };
+    let Some(process) = system.process(Pid::from_u32(pid)) else {
+        return;
+    };
+
+    let stopped = process
+        .kill_with(Signal::Term)
+        .unwrap_or_else(|| process.kill());
+    if !stopped {
+        log::warn!("could not stop soloist ({pid})");
     }
 }
 
@@ -159,16 +175,43 @@ pub(crate) async fn kill_stale(data_dir: &Path) {
     }
 }
 
-/// `ps -p 123 -o comm=` prints the executable path, e.g. `/…/bin/soloist`.
+/// Whether `pid` is a running `soloist` (pids get reused by unrelated processes).
 fn is_soloist(pid: u32) -> bool {
-    let Ok(output) = std::process::Command::new("ps")
-        .args(["-p", &pid.to_string(), "-o", "comm="])
-        .output()
-    else {
+    let Some(system) = load_process(pid) else {
+        return false;
+    };
+    let Some(process) = system.process(Pid::from_u32(pid)) else {
         return false;
     };
 
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .ends_with(crate::install::BINARY)
+    let name = process.name().to_string_lossy();
+    name.trim_end_matches(EXE_SUFFIX) == crate::install::BINARY
+}
+
+/// Windows names executables `soloist.exe`.
+const EXE_SUFFIX: &str = ".exe";
+
+/// Snapshot of just one process: cheap, unlike a full process table refresh.
+fn load_process(pid: u32) -> Option<System> {
+    let mut system = System::new()
+        .inspect_err(|e| log::warn!("process lookup unavailable: {e}"))
+        .ok()?;
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[Pid::from_u32(pid)]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    Some(system)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_soloist_processes_match() {
+        // The test runner is alive but not Soloist; a huge pid is not alive at all.
+        assert!(!is_soloist(std::process::id()));
+        assert!(!is_soloist(u32::MAX - 1));
+    }
 }

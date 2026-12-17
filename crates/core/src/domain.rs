@@ -142,6 +142,8 @@ pub enum QueueSource {
     Queue,
     /// Spotify's picks after the album ends.
     Autoplay,
+    /// Source not reported (the Web API queue mixes all three).
+    Upcoming,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,13 +161,24 @@ pub struct HistoryItem {
     pub track: NowPlaying,
 }
 
-/// The local playback device (Soloist), as opposed to what it plays.
+/// Where audio plays.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlayerKind {
+    /// Spotify Soloist on this computer.
+    Soloist,
+    /// Remote control of any Spotify device (phone, speaker, desktop app) via the Web API.
+    Connect,
+}
+
+/// The playback device, as opposed to what it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DeviceStatus {
     #[default]
     Starting,
-    /// Needs a one-time pick in a Spotify app's device list.
+    /// Soloist: needs a one-time pick in a Spotify app's device list.
+    /// Connect: no Spotify device is open anywhere.
     Unpaired,
     Ready,
     /// Player process ended; see `PlayerState::error`.
@@ -175,6 +188,8 @@ pub enum DeviceStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct PlayerState {
     pub device: DeviceStatus,
+    /// Remote device being controlled, e.g. "Kitchen speaker". None for the local player.
+    pub device_name: Option<String>,
     pub status: PlayStatus,
     pub track: Option<NowPlaying>,
     /// Position at `position_at_ms`. Stale on its own: use [`PlayerState::position_now`].
@@ -198,6 +213,7 @@ impl Default for PlayerState {
     fn default() -> Self {
         Self {
             device: DeviceStatus::default(),
+            device_name: None,
             status: PlayStatus::default(),
             track: None,
             position_ms: 0,

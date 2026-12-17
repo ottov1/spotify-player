@@ -31,4 +31,7 @@ pub enum CoreError {
 
     #[error("player not visible to Spotify yet: pick \"{0}\" once in a Spotify app's device list")]
     DeviceNotFound(String),
+
+    #[error("no Spotify device is open: start Spotify on a phone, speaker or computer")]
+    NoDevice,
 }

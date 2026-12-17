@@ -64,6 +64,15 @@
     grid-template-columns: 44px 2fr 1fr auto;
   }
 
+  /* Phone layout: no room for the album column. */
+  :global(.compact) .row.with-album {
+    grid-template-columns: 44px 1fr auto;
+  }
+
+  :global(.compact) .album {
+    display: none;
+  }
+
   .row:hover {
     background: var(--hover);
   }
