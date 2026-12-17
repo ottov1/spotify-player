@@ -11,6 +11,7 @@
   import TrackList from "../components/TrackList.svelte";
   import { api, type SearchResults } from "../lib/api";
   import { router } from "../lib/router.svelte";
+  import { searchFocus } from "../lib/search.svelte";
 
   /** Wait for a typing pause before hitting the API. */
   const DEBOUNCE_MS = 300;
@@ -18,6 +19,15 @@
   let results = $state<SearchResults | null>(null);
   let error = $state<string | null>(null);
   let loadingMore = $state(false);
+
+  let input = $state<HTMLInputElement>();
+
+  // ⌘L: focus and select the query, ready to type over.
+  $effect(() => {
+    if (!searchFocus.requests || !input) return;
+    input.focus();
+    input.select();
+  });
 
   // Drops responses for queries the user has already typed past.
   let requestId = 0;
@@ -80,6 +90,7 @@
     type="search"
     placeholder="Artists, albums, songs — try artist:radiohead year:1997"
     bind:value={lastQuery}
+    bind:this={input}
     autofocus
     spellcheck="false"
   />
