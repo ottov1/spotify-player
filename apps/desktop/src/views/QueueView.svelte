@@ -1,7 +1,7 @@
 <script lang="ts">
   // One continuous list: history (oldest → newest) · now playing · upcoming queue.
   // Opens scrolled so only the last few history rows show above "Now playing".
-  import { onMount, tick } from "svelte";
+  import { tick } from "svelte";
   import Cover from "../components/Cover.svelte";
   import type { NowPlaying, QueueItem, QueueSource } from "../lib/api";
   import { clock } from "../lib/api";
@@ -49,10 +49,19 @@
 
   let list: HTMLElement | undefined = $state();
 
-  onMount(async () => {
-    await history.refresh();
-    await tick();
-    scrollToNowPlaying();
+  // Hidden until positioned, so the list never flashes at the top first.
+  let positioned = $state(false);
+
+  // Runs on every Queue selection (each sidebar click makes a new route) and once history arrives.
+  // tick() lets the app's scroll-to-top for the new route happen first.
+  $effect(() => {
+    void router.current;
+    if (!history.loaded) return;
+
+    tick().then(() => {
+      scrollToNowPlaying();
+      positioned = true;
+    });
   });
 
   /** Puts the Nth-from-last history row at the top, e.g. the last 2 stay visible. */
@@ -106,7 +115,7 @@
   </div>
 {/snippet}
 
-<div bind:this={list}>
+<div bind:this={list} class:hidden={!positioned}>
   <h1>Queue</h1>
 
   {#if history.error}
@@ -199,6 +208,10 @@
   .meta {
     font-variant-numeric: tabular-nums;
     font-size: 13px;
+  }
+
+  .hidden {
+    visibility: hidden;
   }
 
   .tail {
