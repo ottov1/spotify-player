@@ -8,6 +8,7 @@
     { route: { name: "search" }, label: "Search", icon: "search" },
     { route: { name: "albums" }, label: "Albums", icon: "album" },
     { route: { name: "artists" }, label: "Artists", icon: "artist" },
+    { route: { name: "queue" }, label: "Queue", icon: "queue" },
   ];
 
   // Album/artist pages keep their parent section highlighted.

@@ -38,6 +38,7 @@ fn main() {
             commands::seek,
             commands::set_volume,
             commands::player_state,
+            commands::history,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Tauri app")

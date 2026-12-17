@@ -123,6 +123,33 @@ pub struct NowPlaying {
     pub duration_ms: u32,
 }
 
+/// Why a track is queued.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QueueSource {
+    /// Rest of the playing album.
+    Context,
+    /// Added by the user.
+    Queue,
+    /// Spotify's picks after the album ends.
+    Autoplay,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct QueueItem {
+    /// Unique per entry: the same track can be queued twice.
+    pub uid: String,
+    pub source: QueueSource,
+    pub track: NowPlaying,
+}
+
+/// A finished track, e.g. `played_at: "2026-12-17T10:05:00.123Z"` (ISO-8601 UTC).
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryItem {
+    pub played_at: String,
+    pub track: NowPlaying,
+}
+
 /// The local playback device (Soloist), as opposed to what it plays.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -144,6 +171,8 @@ pub struct PlayerState {
     pub position_ms: u32,
     /// 0–100.
     pub volume: u8,
+    /// Upcoming tracks after the current one, in play order.
+    pub queue: Vec<QueueItem>,
     /// Last player error, e.g. a rejected command.
     pub error: Option<String>,
 }
@@ -159,6 +188,7 @@ impl Default for PlayerState {
             track: None,
             position_ms: 0,
             volume: INITIAL_VOLUME,
+            queue: Vec::new(),
             error: None,
         }
     }

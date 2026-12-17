@@ -6,7 +6,8 @@ use librespot_oauth::{OAuthClient, OAuthClientBuilder, OAuthToken};
 
 use crate::error::ApiError;
 
-/// Library + follow read/write, plus starting playback on a device (album from a track).
+/// Library + follow read/write, starting playback on a device (album from a track),
+/// and listening history.
 const SCOPES: &[&str] = &[
     "user-library-read",
     "user-library-modify",
@@ -14,6 +15,7 @@ const SCOPES: &[&str] = &[
     "user-follow-modify",
     "user-read-playback-state",
     "user-modify-playback-state",
+    "user-read-recently-played",
 ];
 
 /// Refresh this long before expiry so in-flight requests don't hit a dead token.

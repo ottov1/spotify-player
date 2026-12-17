@@ -1,8 +1,8 @@
 //! Maps Soloist events to a smaller, Soloist-free EngineEvent.
 
-use crate::protocol::{Entity, Event, Position};
+use crate::protocol::{Entity, Event, Position, QueueEntry};
 
-pub use crate::protocol::Status;
+pub use crate::protocol::{QueueSource, Status};
 
 /// Cover sizes in order of preference: big enough for the UI, not huge.
 const COVER_PREFERENCE: &[&str] = &["large", "xlarge", "default", "small"];
@@ -27,6 +27,14 @@ pub struct TrackInfo {
 }
 
 #[derive(Debug, Clone)]
+pub struct QueuedTrack {
+    /// Unique per entry: the same track can be queued twice.
+    pub uid: String,
+    pub source: QueueSource,
+    pub track: TrackInfo,
+}
+
+#[derive(Debug, Clone)]
 pub enum EngineEvent {
     /// `false` until the device is picked once in a Spotify app (pairing).
     Auth {
@@ -43,6 +51,8 @@ pub enum EngineEvent {
     Volume {
         percent: u8,
     },
+    /// Everything after the current track, in play order.
+    Queue(Vec<QueuedTrack>),
     CommandFailed {
         message: String,
     },
@@ -62,7 +72,11 @@ pub(crate) fn map(event: Event) -> Vec<EngineEvent> {
             position,
             volume,
         } => snapshot(status, item, position, volume),
-        Event::TrackChanged { item } => track(&item).into_iter().collect(),
+        Event::TrackChanged { item } => track_info(&item)
+            .map(EngineEvent::TrackChanged)
+            .into_iter()
+            .collect(),
+        Event::QueueChanged { upcoming } => vec![EngineEvent::Queue(queue(&upcoming))],
         Event::PlaybackChanged { status } => vec![EngineEvent::Status(status)],
         Event::VolumeChanged { volume } => vec![volume_event(volume)],
         Event::PositionSync { position } => vec![position_event(&position)],
@@ -82,14 +96,36 @@ fn snapshot(
     volume: Option<f64>,
 ) -> Vec<EngineEvent> {
     let mut events = vec![EngineEvent::Status(status)];
-    events.extend(item.as_ref().and_then(track));
+    events.extend(
+        item.as_ref()
+            .and_then(track_info)
+            .map(EngineEvent::TrackChanged),
+    );
     events.extend(position.as_ref().map(position_event));
     events.extend(volume.map(volume_event));
     events
 }
 
+fn queue(entries: &[QueueEntry]) -> Vec<QueuedTrack> {
+    entries
+        .iter()
+        .filter_map(|e| {
+            let track = track_info(&e.item)?;
+            let uid = match e.uid.is_empty() {
+                true => track.uri.clone(),
+                false => e.uid.clone(),
+            };
+            Some(QueuedTrack {
+                uid,
+                source: e.source,
+                track,
+            })
+        })
+        .collect()
+}
+
 /// None when nothing is loaded (empty URI).
-fn track(item: &Entity) -> Option<EngineEvent> {
+fn track_info(item: &Entity) -> Option<TrackInfo> {
     if item.uri.is_empty() {
         return None;
     }
@@ -107,14 +143,14 @@ fn track(item: &Entity) -> Option<EngineEvent> {
         .map(|p| p.duration_ms as u32)
         .unwrap_or_default();
 
-    Some(EngineEvent::TrackChanged(TrackInfo {
+    Some(TrackInfo {
         uri: item.uri.clone(),
         name: item.name(),
         artists,
         album,
         cover_url: cover(item),
         duration_ms,
-    }))
+    })
 }
 
 fn entity_ref(entity: &Entity) -> EntityRef {

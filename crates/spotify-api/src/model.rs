@@ -134,6 +134,13 @@ pub struct Devices {
     pub devices: Vec<Device>,
 }
 
+/// Item of `/me/player/recently-played`, e.g. `played_at: "2026-12-17T10:05:00.123Z"`.
+#[derive(Debug, Deserialize)]
+pub struct PlayHistory {
+    pub track: Track,
+    pub played_at: String,
+}
+
 /// `GET /me/player`: the current Connect session, on whichever device.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Playback {
