@@ -13,15 +13,30 @@
 
   // Album/artist pages keep their parent section highlighted.
   const section = $derived(router.stack[0].name);
+
+  /** ⌘1 → first section, ⌘2 → second, … */
+  function onKeydown(e: KeyboardEvent) {
+    if (!e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+
+    const index = Number(e.key) - 1;
+    const target = SECTIONS[index];
+    if (!target) return;
+
+    e.preventDefault();
+    router.root(target.route);
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <nav>
   <div class="brand">Player</div>
 
-  {#each SECTIONS as s (s.label)}
+  {#each SECTIONS as s, i (s.label)}
     <button class="item" class:active={section === s.route.name} onclick={() => router.root(s.route)}>
       <Icon name={s.icon} />
       {s.label}
+      <kbd>⌘{i + 1}</kbd>
     </button>
   {/each}
 
@@ -86,6 +101,19 @@
     height: 34px;
     font-size: 13px;
     font-weight: 500;
+  }
+
+  kbd {
+    margin-left: auto;
+    font: inherit;
+    font-size: 12px;
+    color: var(--text-3);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  nav:hover kbd {
+    opacity: 1;
   }
 
   .spacer {
