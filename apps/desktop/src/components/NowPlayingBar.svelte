@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, clock } from "../lib/api";
+  import { isTyping } from "../lib/keys";
   import { player } from "../lib/player.svelte";
   import { router } from "../lib/router.svelte";
   import Cover from "./Cover.svelte";
@@ -19,7 +20,19 @@
     api.seek(Math.round(scrubbing));
     scrubbing = null;
   }
+
+  // Space toggles playback anywhere, even with a button focused (which space would click).
+  function onKeydown(e: KeyboardEvent) {
+    if (e.code !== "Space" || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey) return;
+    if (isTyping(e)) return;
+
+    e.preventDefault();
+    if (e.repeat || !track) return;
+    api.toggle();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <footer>
   <div class="now">
