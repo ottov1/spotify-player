@@ -1,4 +1,6 @@
-// Live player state from Rust events, with smooth position between 1s ticks.
+// Live player state from Rust events, with smooth position between them.
+// Position is an anchor (value + wall-clock time + speed), so a reloaded page
+// computes the right position from a state fetched long after the last event.
 
 import { api, type PlayerState } from "./api";
 import { history } from "./history.svelte";
@@ -12,15 +14,15 @@ class Player {
     status: "stopped",
     track: null,
     position_ms: 0,
+    position_at_ms: 0,
+    position_speed: 0,
     volume: 100,
     queue: [],
     error: null,
   });
 
-  /** Position extrapolated from the last event while playing. */
+  /** Position extrapolated from the anchor, refreshed every tick. */
   position = $state(0);
-
-  #receivedAt = 0;
 
   async start() {
     this.#apply(await api.playerState());
@@ -34,17 +36,21 @@ class Player {
     if (previous && previous.uri !== s.track?.uri) history.trackEnded(previous);
 
     this.state = s;
-    this.position = s.position_ms;
-    this.#receivedAt = performance.now();
+    this.position = positionNow(s);
   }
 
   #tick() {
-    if (this.state.status !== "playing") return;
-
-    const elapsed = performance.now() - this.#receivedAt;
-    const duration = this.state.track?.duration_ms ?? 0;
-    this.position = Math.min(this.state.position_ms + elapsed, duration);
+    if (this.state.position_speed === 0) return;
+    this.position = positionNow(this.state);
   }
+}
+
+/** `pos + (now - at) * speed`, capped at the track length. */
+function positionNow(s: PlayerState): number {
+  const elapsed = Math.max(0, Date.now() - s.position_at_ms);
+  const position = s.position_ms + elapsed * s.position_speed;
+  const duration = s.track?.duration_ms ?? 0;
+  return duration > 0 ? Math.min(position, duration) : position;
 }
 
 export const player = new Player();

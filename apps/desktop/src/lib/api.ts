@@ -125,7 +125,12 @@ export interface PlayerState {
   device: DeviceStatus;
   status: PlayStatus;
   track: NowPlaying | null;
+  /** Position at `position_at_ms`; extrapolate with `position_speed`. */
   position_ms: number;
+  /** Unix epoch ms when `position_ms` was measured. */
+  position_at_ms: number;
+  /** 1 while playing, 0 while paused. */
+  position_speed: number;
   volume: number;
   /** Upcoming tracks after the current one, in play order. */
   queue: QueueItem[];

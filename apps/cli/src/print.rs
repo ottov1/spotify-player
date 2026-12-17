@@ -106,7 +106,7 @@ pub fn state(s: &PlayerState) {
             .map(|a| a.name.as_str())
             .collect::<Vec<_>>()
             .join(", "),
-        clock(s.position_ms),
+        clock(s.position_now()),
         clock(track.duration_ms),
         s.volume
     );

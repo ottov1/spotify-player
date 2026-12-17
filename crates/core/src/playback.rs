@@ -5,10 +5,7 @@
 //! Starting an album at a given track goes through the Web API (Soloist's `play` has no offset).
 //! So does restoring the last session after a fresh Soloist start (a transfer, paused).
 
-use std::{
-    sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
-};
+use std::{sync::Arc, time::Duration};
 
 use engine::{Engine, EngineEvent, EntityRef, QueuedTrack, Startup, Status, TrackInfo};
 use spotify_api::{AfterTransfer, WebApi};
@@ -17,7 +14,7 @@ use tokio::sync::{broadcast::error::RecvError, watch};
 use crate::{
     domain::{
         DeviceStatus, HistoryItem, ItemKind, NowPlaying, PlayStatus, PlayerState, PlayingRef,
-        QueueItem, QueueSource, Track,
+        QueueItem, QueueSource, Track, now_ms,
     },
     error::CoreError,
     library::{id_of, kind_of},
@@ -205,6 +202,7 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
         }
         EngineEvent::TrackChanged(t) => {
             state.position_ms = 0;
+            state.position_at_ms = now_ms();
             state.track = Some(now_playing(t));
         }
         EngineEvent::Queue(entries) => state.queue = entries.into_iter().map(queue_item).collect(),
@@ -213,7 +211,12 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
             position_ms,
             timestamp_ms,
             speed,
-        } => state.position_ms = position_now(position_ms, timestamp_ms, speed),
+        } => {
+            // Keep Soloist's anchor as-is; readers extrapolate with `position_now`.
+            state.position_ms = position_ms;
+            state.position_at_ms = timestamp_ms;
+            state.position_speed = speed;
+        }
         EngineEvent::Volume { percent } => state.volume = percent,
         EngineEvent::CommandFailed { message } => {
             log::warn!("player rejected command: {message}");
@@ -280,23 +283,24 @@ fn play_status(status: Status) -> PlayStatus {
     }
 }
 
-/// Soloist anchors position to a wall-clock instant: `pos + (now - at) * speed`.
-fn position_now(position_ms: u32, timestamp_ms: u64, speed: f64) -> u32 {
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(timestamp_ms);
-    let elapsed = now_ms.saturating_sub(timestamp_ms) as f64;
-    position_ms + (elapsed * speed) as u32
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn paused_position_does_not_advance() {
-        assert_eq!(position_now(45_000, 0, 0.0), 45_000);
+    fn position_extrapolates_from_anchor() {
+        let mut state = PlayerState::default();
+        let anchor = EngineEvent::Position {
+            position_ms: 45_000,
+            timestamp_ms: now_ms() - 10_000,
+            speed: 1.0,
+        };
+        apply(&mut state, anchor);
+        assert!((55_000..56_000).contains(&state.position_now()));
+
+        // Paused: speed 0, position stays put however old the anchor.
+        state.position_speed = 0.0;
+        assert_eq!(state.position_now(), 45_000);
     }
 
     #[test]
