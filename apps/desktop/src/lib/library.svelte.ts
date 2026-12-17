@@ -9,6 +9,18 @@ class Library {
   syncing = $state(false);
   error = $state<string | null>(null);
 
+  // Followed artist / saved album ids, for "liked" markers.
+  #followed = $derived(new Set(this.artists.map((a) => a.id)));
+  #saved = $derived(new Set(this.albums.map((a) => a.id)));
+
+  isFollowed(id: string): boolean {
+    return this.#followed.has(id);
+  }
+
+  isSaved(id: string): boolean {
+    return this.#saved.has(id);
+  }
+
   async load() {
     this.loading = true;
     this.error = null;

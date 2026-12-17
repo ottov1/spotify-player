@@ -3,6 +3,7 @@
   // Opens scrolled so only the last few history rows show above "Now playing".
   import { tick } from "svelte";
   import Cover from "../components/Cover.svelte";
+  import LikedMark from "../components/LikedMark.svelte";
   import type { NowPlaying, QueueItem, QueueSource } from "../lib/api";
   import { clock } from "../lib/api";
   import { history } from "../lib/history.svelte";
@@ -104,6 +105,7 @@
           {#if artist.id}
             {@const artistId = artist.id}
             <button class="link" onclick={() => router.push({ name: "artist", id: artistId })}>{artist.name}</button>
+            <LikedMark kind="artist" id={artistId} />
           {:else}
             {artist.name}
           {/if}

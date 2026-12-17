@@ -3,8 +3,14 @@
   import { router } from "../lib/router.svelte";
   import Cover from "./Cover.svelte";
   import Icon from "./Icon.svelte";
+  import LikedMark from "./LikedMark.svelte";
 
-  let { albums, subtitle = "artists" }: { albums: Album[]; subtitle?: "artists" | "year" } = $props();
+  // marks: "hide" where every album is saved anyway (library view).
+  let {
+    albums,
+    subtitle = "artists",
+    marks = "show",
+  }: { albums: Album[]; subtitle?: "artists" | "year"; marks?: "show" | "hide" } = $props();
 
   function caption(a: Album): string {
     return subtitle === "year" ? [a.year, a.album_type].filter(Boolean).join(" · ") : artistNames(a.artists);
@@ -30,7 +36,10 @@
           <Icon name="play" size={18} />
         </button>
       </div>
-      <div class="name" title={album.name}>{album.name}</div>
+      <div class="name" title={album.name}>
+        <span class="title">{album.name}</span>
+        {#if marks === "show"}<LikedMark kind="album" id={album.id} />{/if}
+      </div>
       <div class="sub muted">{caption(album)}</div>
     </div>
   {/each}
@@ -84,7 +93,12 @@
   }
 
   .name {
+    display: flex;
+    align-items: center;
     font-weight: 600;
+  }
+
+  .title {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;

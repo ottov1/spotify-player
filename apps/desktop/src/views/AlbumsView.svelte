@@ -13,7 +13,7 @@
 {:else if library.albums.length === 0}
   <p class="muted">No saved albums yet. Find some in Search.</p>
 {:else}
-  <AlbumGrid albums={library.albums} />
+  <AlbumGrid albums={library.albums} marks="hide" />
 {/if}
 
 <style>
