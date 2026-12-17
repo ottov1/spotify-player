@@ -1,5 +1,6 @@
 <script lang="ts">
   import Cover from "../components/Cover.svelte";
+  import LikedMark from "../components/LikedMark.svelte";
   import Icon from "../components/Icon.svelte";
   import SaveButton from "../components/SaveButton.svelte";
   import TrackList from "../components/TrackList.svelte";
@@ -39,6 +40,7 @@
           <button class="link strong" onclick={() => router.push({ name: "artist", id: artist.id })}>
             {artist.name}
           </button>
+          <LikedMark kind="artist" id={artist.id} />
         {/each}
         <span class="muted">· {album.year} · {detail.tracks.length} songs · {clock(totalMs)}</span>
       </div>

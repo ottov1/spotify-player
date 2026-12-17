@@ -3,6 +3,7 @@
   import { player } from "../lib/player.svelte";
   import { router } from "../lib/router.svelte";
   import Cover from "./Cover.svelte";
+  import LikedMark from "./LikedMark.svelte";
   import Icon from "./Icon.svelte";
 
   const track = $derived(player.state.track);
@@ -39,6 +40,7 @@
             {#if artist.id}
               {@const artistId = artist.id}
               <button class="link" onclick={() => router.push({ name: "artist", id: artistId })}>{artist.name}</button>
+              <LikedMark kind="artist" id={artistId} />
             {:else}
               {artist.name}
             {/if}
