@@ -15,6 +15,8 @@ class History {
   /** Newest first. */
   items = $state<HistoryItem[]>([]);
   error = $state<string | null>(null);
+  /** True after the first fetch finished, even if it failed. */
+  loaded = $state(false);
 
   #refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -25,6 +27,8 @@ class History {
       this.error = null;
     } catch (e) {
       this.error = String(e);
+    } finally {
+      this.loaded = true;
     }
   }
 

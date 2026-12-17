@@ -5,6 +5,7 @@
   import Sidebar from "./components/Sidebar.svelte";
   import SpotifyAppForm from "./components/SpotifyAppForm.svelte";
   import { api } from "./lib/api";
+  import { history } from "./lib/history.svelte";
   import { library } from "./lib/library.svelte";
   import { player } from "./lib/player.svelte";
   import { router } from "./lib/router.svelte";
@@ -48,6 +49,8 @@
       boot = { phase: "ready" };
       await library.load();
       library.sync();
+      // Ready before the Queue view opens, so it can position without a jump.
+      history.refresh();
     } catch (e) {
       boot = { phase: "failed", error: String(e) };
     }
