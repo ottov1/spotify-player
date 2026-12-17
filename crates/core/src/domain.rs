@@ -106,35 +106,60 @@ pub enum PlayStatus {
     Paused,
 }
 
+/// Artist or album of the playing track. `id` is None when the player didn't say.
+#[derive(Debug, Clone, Serialize)]
+pub struct PlayingRef {
+    pub id: Option<String>,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct NowPlaying {
     pub uri: String,
     pub name: String,
-    pub artists: Vec<String>,
-    pub album: String,
+    pub artists: Vec<PlayingRef>,
+    pub album: Option<PlayingRef>,
     pub image: Option<String>,
     pub duration_ms: u32,
 }
 
+/// The local playback device (Soloist), as opposed to what it plays.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceStatus {
+    #[default]
+    Starting,
+    /// Needs a one-time pick in a Spotify app's device list.
+    Unpaired,
+    Ready,
+    /// Player process ended; see `PlayerState::error`.
+    Offline,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PlayerState {
+    pub device: DeviceStatus,
     pub status: PlayStatus,
     pub track: Option<NowPlaying>,
     pub position_ms: u32,
     /// 0–100.
     pub volume: u8,
+    /// Last player error, e.g. a rejected command.
+    pub error: Option<String>,
 }
 
-/// librespot starts devices at half volume.
-const INITIAL_VOLUME: u8 = 50;
+/// Shown until the player reports its real volume.
+const INITIAL_VOLUME: u8 = 100;
 
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
+            device: DeviceStatus::default(),
             status: PlayStatus::default(),
             track: None,
             position_ms: 0,
             volume: INITIAL_VOLUME,
+            error: None,
         }
     }
 }

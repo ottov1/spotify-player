@@ -8,9 +8,11 @@ mod client;
 mod error;
 mod library;
 mod model;
+mod player;
 
 pub use auth::{Authenticator, Token};
 pub use catalog::{SEARCH_MAX_RESULTS, SEARCH_PAGE_SIZE};
 pub use client::{TokenCallback, WebApi};
 pub use error::ApiError;
 pub use model::*;
+pub use player::AfterTransfer;

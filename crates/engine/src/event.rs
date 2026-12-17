@@ -1,105 +1,149 @@
-//! Maps librespot's PlayerEvent stream to a smaller, librespot-free EngineEvent.
+//! Maps Soloist events to a smaller, Soloist-free EngineEvent.
 
-use librespot_metadata::audio::{AudioItem, UniqueFields};
-use librespot_playback::player::{PlayerEvent, PlayerEventChannel};
-use tokio::sync::broadcast;
+use crate::protocol::{Entity, Event, Position};
 
-use crate::volume_percent;
+pub use crate::protocol::Status;
+
+/// Cover sizes in order of preference: big enough for the UI, not huge.
+const COVER_PREFERENCE: &[&str] = &["large", "xlarge", "default", "small"];
+
+const VOLUME_MAX: f64 = 100.0;
+
+/// A related artist or album. Soloist may omit the URI when unknown.
+#[derive(Debug, Clone)]
+pub struct EntityRef {
+    pub name: String,
+    pub uri: Option<String>,
+}
 
 #[derive(Debug, Clone)]
 pub struct TrackInfo {
     pub uri: String,
     pub name: String,
-    pub artists: Vec<String>,
-    pub album: String,
+    pub artists: Vec<EntityRef>,
+    pub album: Option<EntityRef>,
     pub cover_url: Option<String>,
     pub duration_ms: u32,
 }
 
 #[derive(Debug, Clone)]
 pub enum EngineEvent {
+    /// `false` until the device is picked once in a Spotify app (pairing).
+    Auth {
+        logged_in: bool,
+    },
     TrackChanged(TrackInfo),
-    Loading,
-    Playing {
-        position_ms: u32,
-    },
-    Paused {
-        position_ms: u32,
-    },
-    /// Periodic tick while playing, and after seeks.
+    Status(Status),
+    /// Position at a wall-clock instant; advances by `speed` per ms after it.
     Position {
         position_ms: u32,
+        timestamp_ms: u64,
+        speed: f64,
     },
-    Stopped,
     Volume {
         percent: u8,
     },
-    Unavailable {
-        uri: String,
+    CommandFailed {
+        message: String,
+    },
+    /// The Soloist process ended; playback is gone until restart.
+    Exited {
+        reason: String,
     },
 }
 
-/// Runs until the player shuts down and its channel closes.
-pub(crate) fn forward(mut rx: PlayerEventChannel, tx: broadcast::Sender<EngineEvent>) {
-    tokio::spawn(async move {
-        while let Some(event) = rx.recv().await {
-            let Some(mapped) = map(event) else { continue };
-
-            // Err only means no subscribers yet: fine to drop.
-            let _ = tx.send(mapped);
+/// One wire event can carry several changes (a full `playback_state` snapshot).
+pub(crate) fn map(event: Event) -> Vec<EngineEvent> {
+    match event {
+        Event::AuthState { logged_in } => vec![EngineEvent::Auth { logged_in }],
+        Event::PlaybackState {
+            status,
+            item,
+            position,
+            volume,
+        } => snapshot(status, item, position, volume),
+        Event::TrackChanged { item } => track(&item).into_iter().collect(),
+        Event::PlaybackChanged { status } => vec![EngineEvent::Status(status)],
+        Event::VolumeChanged { volume } => vec![volume_event(volume)],
+        Event::PositionSync { position } => vec![position_event(&position)],
+        Event::Error { message } => vec![EngineEvent::CommandFailed { message }],
+        Event::CommandResult { command } => {
+            log::debug!("soloist accepted {command}");
+            vec![]
         }
-    });
+        Event::Other => vec![],
+    }
 }
 
-fn map(event: PlayerEvent) -> Option<EngineEvent> {
-    let mapped = match event {
-        PlayerEvent::TrackChanged { audio_item } => {
-            EngineEvent::TrackChanged(track_info(&audio_item))
-        }
-        PlayerEvent::Loading { .. } => EngineEvent::Loading,
-        PlayerEvent::Playing { position_ms, .. } => EngineEvent::Playing { position_ms },
-        PlayerEvent::Paused { position_ms, .. } => EngineEvent::Paused { position_ms },
-        PlayerEvent::PositionChanged { position_ms, .. }
-        | PlayerEvent::PositionCorrection { position_ms, .. }
-        | PlayerEvent::Seeked { position_ms, .. } => EngineEvent::Position { position_ms },
-        PlayerEvent::Stopped { .. } => EngineEvent::Stopped,
-        PlayerEvent::VolumeChanged { volume } => EngineEvent::Volume {
-            percent: volume_percent(volume),
-        },
-        PlayerEvent::Unavailable { track_id, .. } => EngineEvent::Unavailable {
-            uri: track_id.to_string(),
-        },
-        _ => return None,
-    };
-    Some(mapped)
+fn snapshot(
+    status: Status,
+    item: Option<Entity>,
+    position: Option<Position>,
+    volume: Option<f64>,
+) -> Vec<EngineEvent> {
+    let mut events = vec![EngineEvent::Status(status)];
+    events.extend(item.as_ref().and_then(track));
+    events.extend(position.as_ref().map(position_event));
+    events.extend(volume.map(volume_event));
+    events
 }
 
-fn track_info(item: &AudioItem) -> TrackInfo {
-    let (artists, album) = match &item.unique_fields {
-        UniqueFields::Track { artists, album, .. } => {
-            let names = artists.0.iter().map(|a| a.name.clone()).collect();
-            (names, album.clone())
-        }
-        UniqueFields::Episode { show_name, .. } => (vec![show_name.clone()], String::new()),
-        UniqueFields::Local { artists, album, .. } => (
-            artists.iter().cloned().collect(),
-            album.clone().unwrap_or_default(),
-        ),
-    };
+/// None when nothing is loaded (empty URI).
+fn track(item: &Entity) -> Option<EngineEvent> {
+    if item.uri.is_empty() {
+        return None;
+    }
 
-    // Largest cover: the UI scales down.
-    let cover_url = item
-        .covers
+    let decorations = &item.decorations;
+    let artists = decorations
+        .creators
         .iter()
-        .max_by_key(|c| c.width)
-        .map(|c| c.url.clone());
+        .map(|c| entity_ref(&c.entity))
+        .collect();
+    let album = decorations.parent.as_ref().map(|p| entity_ref(&p.entity));
+    let duration_ms = decorations
+        .playback
+        .as_ref()
+        .map(|p| p.duration_ms as u32)
+        .unwrap_or_default();
 
-    TrackInfo {
+    Some(EngineEvent::TrackChanged(TrackInfo {
         uri: item.uri.clone(),
-        name: item.name.clone(),
+        name: item.name(),
         artists,
         album,
-        cover_url,
-        duration_ms: item.duration_ms,
+        cover_url: cover(item),
+        duration_ms,
+    }))
+}
+
+fn entity_ref(entity: &Entity) -> EntityRef {
+    let uri = (!entity.uri.is_empty()).then(|| entity.uri.clone());
+    EntityRef {
+        name: entity.name(),
+        uri,
+    }
+}
+
+fn cover(item: &Entity) -> Option<String> {
+    let covers = &item.decorations.visual_identity.as_ref()?.cover;
+    COVER_PREFERENCE
+        .iter()
+        .find_map(|size| covers.iter().find(|c| c.size == *size))
+        .or(covers.first())
+        .map(|c| c.url.clone())
+}
+
+fn position_event(p: &Position) -> EngineEvent {
+    EngineEvent::Position {
+        position_ms: p.position_ms as u32,
+        timestamp_ms: p.timestamp_ms as u64,
+        speed: p.speed,
+    }
+}
+
+fn volume_event(volume: f64) -> EngineEvent {
+    EngineEvent::Volume {
+        percent: volume.round().clamp(0.0, VOLUME_MAX) as u8,
     }
 }

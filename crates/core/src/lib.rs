@@ -8,7 +8,7 @@
 //!          ┌───────────────┼────────────────┐
 //!          ▼               ▼                ▼
 //!     spotify-api       engine            store
-//!     (Web API)       (librespot)   (SQLite, Keychain)
+//!     (Web API)       (Soloist)     (SQLite, token file)
 
 mod catalog;
 mod domain;
@@ -20,8 +20,8 @@ mod search;
 
 use std::{path::PathBuf, sync::Arc};
 
-use engine::{Engine, EngineConfig};
-use serde::Deserialize;
+use engine::{Engine, EngineConfig, Installation};
+use serde::{Deserialize, Serialize};
 use spotify_api::{Authenticator, WebApi};
 use store::{LibraryDb, Secrets};
 
@@ -37,12 +37,17 @@ const CONFIG_FILE: &str = "config.json";
 const LIBRARY_DB_FILE: &str = "library.db";
 const CLIENT_ID_ENV: &str = "SPOTIFY_CLIENT_ID";
 
+/// Under the data dir: downloaded Soloist binary, and Soloist's own state (key, session).
+const SOLOIST_BIN_DIR: &str = "bin";
+const SOLOIST_DATA_DIR: &str = "soloist";
+
 /// Must be registered as a Redirect URI in the Spotify developer dashboard.
 pub const WEB_REDIRECT_URI: &str = "http://127.0.0.1:8888/callback";
 
-const DEVICE_NAME: &str = "Spotify Player (Rust)";
+/// Name of the local player in Spotify Connect device lists (what the user picks to pair).
+pub const DEVICE_NAME: &str = "Spotify Player (Rust)";
 
-/// What to start: library-only commands skip the librespot login and audio device.
+/// What to start: library-only commands skip the player process.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Features {
     LibraryOnly,
@@ -56,40 +61,114 @@ pub struct CoreConfig {
     pub data_dir: PathBuf,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 struct ConfigFile {
     client_id: String,
 }
 
+/// Spotify client IDs are 32 hex chars, e.g. `0123456789abcdef0123456789abcdef`.
+const CLIENT_ID_LEN: usize = 32;
+
 impl CoreConfig {
     /// Client ID from `$SPOTIFY_CLIENT_ID`, else `<data_dir>/config.json`: `{"client_id": "..."}`.
     pub fn load() -> Result<Self, CoreError> {
-        let data_dir = dirs::data_dir()
-            .ok_or_else(|| CoreError::Config("no data directory on this OS".into()))?
-            .join(APP_DIR);
-        std::fs::create_dir_all(&data_dir)?;
-
-        if let Ok(client_id) = std::env::var(CLIENT_ID_ENV) {
-            return Ok(Self {
-                client_id,
-                data_dir,
-            });
-        }
-
-        let path = data_dir.join(CONFIG_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
+        let data_dir = data_dir()?;
+        let Some(client_id) = Self::client_id()? else {
             return Err(CoreError::Config(format!(
-                "set ${CLIENT_ID_ENV} or create {} with {{\"client_id\": \"...\"}}",
-                path.display()
+                "no Spotify client ID: set it in the desktop app, set ${CLIENT_ID_ENV}, or create {} with {{\"client_id\": \"...\"}}",
+                data_dir.join(CONFIG_FILE).display()
             )));
         };
 
-        let file: ConfigFile = serde_json::from_str(&text)?;
         Ok(Self {
-            client_id: file.client_id,
+            client_id,
             data_dir,
         })
     }
+
+    /// The configured client ID, if any. The env var wins over the file.
+    pub fn client_id() -> Result<Option<String>, CoreError> {
+        if let Ok(id) = std::env::var(CLIENT_ID_ENV) {
+            return Ok(Some(id));
+        }
+
+        let path = data_dir()?.join(CONFIG_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(None);
+        };
+
+        let file: ConfigFile = serde_json::from_str(&text)?;
+        Ok(Some(file.client_id))
+    }
+
+    /// Validates and writes the client ID to `config.json`. Takes effect on next `Core::start`.
+    pub fn save_client_id(id: &str) -> Result<(), CoreError> {
+        // A saved file would be silently shadowed by the env var.
+        if std::env::var(CLIENT_ID_ENV).is_ok() {
+            return Err(CoreError::Config(format!(
+                "${CLIENT_ID_ENV} is set and overrides this setting; unset it first"
+            )));
+        }
+
+        let id = id.trim();
+        if !is_client_id(id) {
+            return Err(CoreError::Config(format!(
+                "client ID must be {CLIENT_ID_LEN} hex characters"
+            )));
+        }
+
+        let file = ConfigFile {
+            client_id: id.to_string(),
+        };
+        let path = data_dir()?.join(CONFIG_FILE);
+        std::fs::write(path, serde_json::to_string_pretty(&file)?)?;
+        Ok(())
+    }
+}
+
+/// e.g. `~/Library/Application Support/spotify-player`, created on first use.
+fn data_dir() -> Result<PathBuf, CoreError> {
+    let dir = dirs::data_dir()
+        .ok_or_else(|| CoreError::Config("no data directory on this OS".into()))?
+        .join(APP_DIR);
+    std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
+
+impl CoreConfig {
+    /// Whether the Soloist API key (from developer.spotify.com/dashboard/soloist) is saved.
+    pub fn has_player_key() -> Result<bool, CoreError> {
+        Ok(installation()?.has_api_key())
+    }
+
+    /// Saves the Soloist API key; downloads Soloist first if needed.
+    pub async fn save_player_key(key: &str) -> Result<(), CoreError> {
+        let key = key.trim();
+        if key.is_empty() {
+            return Err(CoreError::Config("Soloist API key is empty".into()));
+        }
+        Ok(installation()?.save_api_key(key).await?)
+    }
+}
+
+fn installation() -> Result<Installation, CoreError> {
+    let dir = data_dir()?;
+    Ok(Installation::new(
+        dir.join(SOLOIST_BIN_DIR),
+        dir.join(SOLOIST_DATA_DIR),
+    ))
+}
+
+/// e.g. `~/Library/Caches/spotify-player/soloist`: audio cache, safe to delete.
+fn soloist_cache_dir(data_dir: &std::path::Path) -> PathBuf {
+    dirs::cache_dir()
+        .map(|d| d.join(APP_DIR))
+        .unwrap_or_else(|| data_dir.to_path_buf())
+        .join(SOLOIST_DATA_DIR)
+}
+
+fn is_client_id(id: &str) -> bool {
+    id.len() == CLIENT_ID_LEN && id.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 pub struct Core {
@@ -100,7 +179,7 @@ pub struct Core {
 }
 
 impl Core {
-    /// First run opens the browser for login (twice with `Features::Full`: Web API, then player).
+    /// First run opens the browser for the Web API login. The player pairs via a Spotify app.
     pub async fn start(config: CoreConfig, features: Features) -> Result<Self, CoreError> {
         let api = Arc::new(connect_web_api(&config.client_id).await?);
         let db = Arc::new(LibraryDb::open(&config.data_dir.join(LIBRARY_DB_FILE))?);
@@ -110,10 +189,16 @@ impl Core {
             Features::Full => {
                 let engine = Engine::start(EngineConfig {
                     device_name: DEVICE_NAME.into(),
-                    cache_dir: config.data_dir.clone(),
+                    bin_dir: config.data_dir.join(SOLOIST_BIN_DIR),
+                    data_dir: config.data_dir.join(SOLOIST_DATA_DIR),
+                    cache_dir: soloist_cache_dir(&config.data_dir),
                 })
                 .await?;
-                Some(PlaybackService::new(engine))
+                Some(PlaybackService::new(
+                    engine,
+                    api.clone(),
+                    DEVICE_NAME.into(),
+                )?)
             }
         };
 
@@ -142,15 +227,19 @@ impl Core {
     }
 }
 
-/// Reuses the keychain refresh token when it still works, else logs in via browser.
+/// Reuses the stored refresh token when it still works, else logs in via browser.
 async fn connect_web_api(client_id: &str) -> Result<WebApi, CoreError> {
-    let secrets = Arc::new(Secrets::open()?);
+    let secrets = Arc::new(Secrets::open(&data_dir()?)?);
     let auth = Authenticator::new(client_id, WEB_REDIRECT_URI)?;
 
     let stored = secrets.refresh_token()?;
     let token = match stored {
         Some(refresh) => match auth.refresh(&refresh).await {
-            Ok(token) => token,
+            Ok(token) if token.has_all_scopes() => token,
+            Ok(_) => {
+                log::info!("stored login lacks new scopes, logging in again");
+                auth.login().await?
+            }
             Err(e) => {
                 log::warn!("stored login rejected ({e}), logging in again");
                 auth.login().await?
@@ -168,4 +257,16 @@ async fn connect_web_api(client_id: &str) -> Result<WebApi, CoreError> {
     });
 
     Ok(WebApi::new(auth, token, on_token))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_client_id() {
+        assert!(is_client_id("0123456789abcdefABCDEF0123456789"));
+        assert!(!is_client_id("0123456789abcdef"));
+        assert!(!is_client_id("0123456789abcdef0123456789abcdeg"));
+    }
 }

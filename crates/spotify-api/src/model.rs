@@ -119,3 +119,24 @@ pub struct SearchResponse {
     pub artists: Option<Page<Artist>>,
     pub tracks: Option<Page<Track>>,
 }
+
+/// A Spotify Connect device, from `GET /me/player/devices`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Device {
+    /// Null for some restricted devices.
+    pub id: Option<String>,
+    pub name: String,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Devices {
+    pub devices: Vec<Device>,
+}
+
+/// `GET /me/player`: the current Connect session, on whichever device.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Playback {
+    pub device: Device,
+    pub is_playing: bool,
+}

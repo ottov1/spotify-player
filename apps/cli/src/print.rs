@@ -100,7 +100,12 @@ pub fn state(s: &PlayerState) {
     println!(
         "{status} {} — {}  {}/{}  vol {}%",
         track.name,
-        track.artists.join(", "),
+        track
+            .artists
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
         clock(s.position_ms),
         clock(track.duration_ms),
         s.volume

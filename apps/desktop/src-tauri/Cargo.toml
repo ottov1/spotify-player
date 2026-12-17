@@ -17,3 +17,5 @@ tokio.workspace = true
 serde.workspace = true
 log.workspace = true
 env_logger.workspace = true
+tauri-plugin-opener = "2"
+souvlaki = "0.9"
