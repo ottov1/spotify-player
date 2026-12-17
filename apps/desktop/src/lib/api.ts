@@ -5,6 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
+/** Used by "Search web" buttons; the query is appended URL-encoded. */
+const WEB_SEARCH_URL = "https://www.google.com/search?q=";
+
 export interface SpotifyApp {
   client_id: string | null;
   redirect_uri: string;
@@ -61,8 +64,8 @@ export interface AlbumDetail {
   saved: boolean;
 }
 
-/** Wikipedia lead paragraph; `url` is the article (credit the source). */
-export interface ArtistBio {
+/** Wikipedia lead paragraph of an artist or album; `url` is the article (credit the source). */
+export interface Bio {
   summary: string;
   url: string;
 }
@@ -159,7 +162,11 @@ export const api = {
 
   album: (id: string) => invoke<AlbumDetail>("album", { id }),
   artist: (id: string) => invoke<ArtistDetail>("artist", { id }),
-  artistBio: (id: string) => invoke<ArtistBio | null>("artist_bio", { id }),
+  artistBio: (id: string) => invoke<Bio | null>("artist_bio", { id }),
+  albumBio: (id: string, name: string, artistId: string | null) =>
+    invoke<Bio | null>("album_bio", { id, name, artistId }),
+  /** Opens a web search for `query` in the browser. */
+  searchWeb: (query: string) => openUrl(WEB_SEARCH_URL + encodeURIComponent(query)),
   search: (query: string, offset: number) => invoke<SearchResults>("search", { query, offset }),
 
   save: (uri: string) => invoke<void>("save", { uri }),

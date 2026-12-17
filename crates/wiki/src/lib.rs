@@ -1,8 +1,10 @@
-//! Wikipedia summaries for Spotify artists. No API key needed.
+//! Wikipedia summaries for Spotify artists and albums. No API key needed.
 //!
 //!   Spotify artist id ──Wikidata (P1902)──► item Q… ──sitelink──► enwiki title ──► summary
+//!   Spotify album id  ──Wikidata (P2205)──► item Q… ──┘
+//!          └─ miss: title search among the artist's works (P175 = artist item)
 //!
-//! Matching on the Spotify id (not the name) avoids picking the wrong "Carnation".
+//! Matching on Spotify ids (not names) avoids picking the wrong "Carnation".
 
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -18,6 +20,12 @@ const WIKIDATA_API: &str = "https://www.wikidata.org/w/api.php";
 const SUMMARY_API: &str = "https://en.wikipedia.org/api/rest_v1/page/summary/";
 /// Wikidata property "Spotify artist ID".
 const SPOTIFY_ARTIST_PROP: &str = "P1902";
+/// Wikidata property "Spotify album ID". Sparse: Spotify has one id per edition/region.
+const SPOTIFY_ALBUM_PROP: &str = "P2205";
+/// Wikidata property "performer".
+const PERFORMER_PROP: &str = "P175";
+/// Title matches to try (an album may share its name with a song).
+const TITLE_CANDIDATES: &str = "5";
 const WIKI_SITE: &str = "enwiki";
 /// Summary `type` of pages listing several meanings: useless as a bio.
 const DISAMBIGUATION: &str = "disambiguation";
@@ -47,44 +55,92 @@ impl Wiki {
 
     /// `None` when Wikidata doesn't know the artist or there's no English article.
     pub async fn artist_summary(&self, spotify_id: &str) -> Result<Option<Summary>, WikiError> {
-        let Some(item) = self.item_for(spotify_id).await? else {
+        let items = self
+            .search(&has_id(SPOTIFY_ARTIST_PROP, spotify_id), "1")
+            .await?;
+        self.first_summary(&items).await
+    }
+
+    /// Exact Spotify album id first; else `name` among the works of the artist with
+    /// `artist_id`, e.g. "OK Computer (Remastered)" → "OK Computer" by Radiohead.
+    pub async fn album_summary(
+        &self,
+        spotify_id: &str,
+        name: &str,
+        artist_id: Option<&str>,
+    ) -> Result<Option<Summary>, WikiError> {
+        let exact = self
+            .search(&has_id(SPOTIFY_ALBUM_PROP, spotify_id), "1")
+            .await?;
+        if !exact.is_empty() {
+            return self.first_summary(&exact).await;
+        }
+
+        let Some(artist_id) = artist_id else {
+            return Ok(None);
+        };
+        let artist = self
+            .search(&has_id(SPOTIFY_ARTIST_PROP, artist_id), "1")
+            .await?;
+        let Some(artist) = artist.first() else {
             return Ok(None);
         };
 
-        let Some(title) = self.article_for(&item).await? else {
+        let title = base_title(name).replace('"', "");
+        let query = format!("\"{title}\" {}", has_id(PERFORMER_PROP, artist));
+        let items = self.search(&query, TITLE_CANDIDATES).await?;
+        self.first_summary(&items).await
+    }
+
+    /// Summary for the first of `items` (best match first) with an English article.
+    async fn first_summary(&self, items: &[String]) -> Result<Option<Summary>, WikiError> {
+        let Some(title) = self.first_article(items).await? else {
             return Ok(None);
         };
-
         self.summary(&title).await
     }
 
-    /// Wikidata item (e.g. `Q671359`) carrying this Spotify artist id.
-    async fn item_for(&self, spotify_id: &str) -> Result<Option<String>, WikiError> {
-        let search = format!("haswbstatement:{SPOTIFY_ARTIST_PROP}={spotify_id}");
+    /// Wikidata items (e.g. `Q671359`) matching a CirrusSearch query, best first.
+    async fn search(&self, search: &str, limit: &str) -> Result<Vec<String>, WikiError> {
         let query = [
             ("action", "query"),
             ("list", "search"),
-            ("srsearch", search.as_str()),
+            ("srsearch", search),
+            ("srlimit", limit),
             ("format", "json"),
         ];
         let resp: Value = self.get_json(WIKIDATA_API, &query).await?;
 
-        let item = resp["query"]["search"][0]["title"].as_str();
-        Ok(item.map(str::to_string))
+        let hits = resp["query"]["search"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        Ok(hits
+            .iter()
+            .filter_map(|h| h["title"].as_str().map(str::to_string))
+            .collect())
     }
 
-    /// English Wikipedia article title linked from a Wikidata item.
-    async fn article_for(&self, item: &str) -> Result<Option<String>, WikiError> {
+    /// English Wikipedia article title of the first item that has one.
+    async fn first_article(&self, items: &[String]) -> Result<Option<String>, WikiError> {
+        if items.is_empty() {
+            return Ok(None);
+        }
+
+        let ids = items.join("|");
         let query = [
             ("action", "wbgetentities"),
-            ("ids", item),
+            ("ids", ids.as_str()),
             ("props", "sitelinks"),
             ("sitefilter", WIKI_SITE),
             ("format", "json"),
         ];
         let resp: Value = self.get_json(WIKIDATA_API, &query).await?;
 
-        let title = resp["entities"][item]["sitelinks"][WIKI_SITE]["title"].as_str();
+        // The response is keyed by id, unordered: walk `items` to keep the ranking.
+        let title = items
+            .iter()
+            .find_map(|item| resp["entities"][item]["sitelinks"][WIKI_SITE]["title"].as_str());
         Ok(title.map(str::to_string))
     }
 
@@ -120,6 +176,27 @@ impl Wiki {
     }
 }
 
+/// Search filter for items with `prop` = `value`, e.g. `haswbstatement:P1902=3rt16…`.
+fn has_id(prop: &str, value: &str) -> String {
+    format!("haswbstatement:{prop}={value}")
+}
+
+/// Where Spotify's edition suffixes start: "Kid A (Remastered)", "X - Deluxe Edition".
+const EDITION_SEPARATORS: [&str; 3] = [" (", " [", " - "];
+
+/// Album title without edition suffixes.
+fn base_title(name: &str) -> &str {
+    let cut = EDITION_SEPARATORS
+        .iter()
+        .filter_map(|sep| name.find(sep))
+        .min()
+        .unwrap_or(name.len());
+    match name[..cut].trim() {
+        "" => name,
+        base => base,
+    }
+}
+
 #[derive(Deserialize)]
 struct Page {
     #[serde(rename = "type")]
@@ -143,6 +220,24 @@ struct PageUrl {
 mod tests {
     use super::*;
 
+    #[test]
+    fn strips_edition_suffixes() {
+        assert_eq!(base_title("OK Computer"), "OK Computer");
+        assert_eq!(base_title("Kid A (Remastered)"), "Kid A");
+        assert_eq!(
+            base_title("Close to a World Below [Reissue]"),
+            "Close to a World Below"
+        );
+        assert_eq!(
+            base_title("Dawn of Possession - 2024 Remaster"),
+            "Dawn of Possession"
+        );
+        assert_eq!(
+            base_title("(What's the Story) Morning Glory?"),
+            "(What's the Story) Morning Glory?"
+        );
+    }
+
     /// Hits the network: `cargo test -p wiki -- --ignored`.
     #[tokio::test]
     #[ignore]
@@ -156,5 +251,23 @@ mod tests {
 
         assert!(summary.extract.contains("death metal"));
         assert!(summary.url.ends_with("Immolation_(band)"));
+    }
+
+    /// Not tagged with this Spotify id: found by title among Immolation's works.
+    #[tokio::test]
+    #[ignore]
+    async fn finds_album_by_title() {
+        let wiki = Wiki::new().unwrap();
+        let summary = wiki
+            .album_summary(
+                "unknown",
+                "Close to a World Below (Remastered)",
+                Some("3rt16vhD1OuULlsyxUUWIt"),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert!(summary.url.ends_with("Close_to_a_World_Below"));
     }
 }

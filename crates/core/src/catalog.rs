@@ -2,15 +2,16 @@
 
 use std::{
     collections::HashMap,
+    future::Future,
     sync::{Arc, Mutex},
 };
 
 use spotify_api::{ARTIST_ALBUMS_PAGE_SIZE, WebApi};
 use tokio::task::JoinSet;
-use wiki::Wiki;
+use wiki::{Summary, Wiki, WikiError};
 
 use crate::{
-    domain::{AlbumDetail, ArtistBio, ArtistDetail},
+    domain::{AlbumDetail, ArtistDetail, Bio},
     error::CoreError,
     mapping,
 };
@@ -21,8 +22,8 @@ const MAX_ARTIST_ALBUMS: u32 = 200;
 pub struct CatalogService {
     api: Arc<WebApi>,
     wiki: Wiki,
-    /// Bios by artist id, misses included: they rarely change, and back-navigation is common.
-    bios: Mutex<HashMap<String, Option<ArtistBio>>>,
+    /// Bios by Spotify URI, misses included: they rarely change, and back-navigation is common.
+    bios: Mutex<HashMap<String, Option<Bio>>>,
 }
 
 impl CatalogService {
@@ -35,19 +36,41 @@ impl CatalogService {
     }
 
     /// Wikipedia lead paragraph, matched on the Spotify id. `None` if there's no article.
-    pub async fn artist_bio(&self, id: &str) -> Result<Option<ArtistBio>, CoreError> {
-        if let Some(cached) = self.bios.lock().expect("bio cache poisoned").get(id) {
+    pub async fn artist_bio(&self, id: &str) -> Result<Option<Bio>, CoreError> {
+        let key = format!("spotify:artist:{id}");
+        self.cached_bio(key, self.wiki.artist_summary(id)).await
+    }
+
+    /// Album article: by Spotify id, else by `name` among the works of `artist_id`.
+    pub async fn album_bio(
+        &self,
+        id: &str,
+        name: &str,
+        artist_id: Option<&str>,
+    ) -> Result<Option<Bio>, CoreError> {
+        let key = format!("spotify:album:{id}");
+        let lookup = self.wiki.album_summary(id, name, artist_id);
+        self.cached_bio(key, lookup).await
+    }
+
+    /// Runs `lookup` once per `key`; later calls answer from the cache.
+    async fn cached_bio(
+        &self,
+        key: String,
+        lookup: impl Future<Output = Result<Option<Summary>, WikiError>>,
+    ) -> Result<Option<Bio>, CoreError> {
+        if let Some(cached) = self.bios.lock().expect("bio cache poisoned").get(&key) {
             return Ok(cached.clone());
         }
 
-        let bio = self.wiki.artist_summary(id).await?.map(|s| ArtistBio {
+        let bio = lookup.await?.map(|s| Bio {
             summary: s.extract,
             url: s.url,
         });
         self.bios
             .lock()
             .expect("bio cache poisoned")
-            .insert(id.to_string(), bio.clone());
+            .insert(key, bio.clone());
         Ok(bio)
     }
 

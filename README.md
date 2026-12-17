@@ -88,8 +88,9 @@ Each layer talks only to the one below. Apps never see HTTP, SQL or Soloist type
   (`/me/player/play` with an offset). Your phone can control it too.
 - **Library**: cached in SQLite; full sync on startup and via "Sync library".
 - **Search**: local library hits (FTS5 prefix match) above catalog results; 10 per page (API limit).
-- **Artist bios**: the Web API has none. Wikidata maps the Spotify artist id (property P1902) to an
-  English Wikipedia article; its lead paragraph shows on the artist page. No key needed.
+- **Bios**: the Web API has none. Wikidata maps the Spotify artist id (P1902) or album id (P2205)
+  to an English Wikipedia article; its lead paragraph shows on artist and album pages. Album ids
+  are sparse there, so albums fall back to a title search among the artist's works. No key needed.
 
 ## Reading order for learning Rust
 

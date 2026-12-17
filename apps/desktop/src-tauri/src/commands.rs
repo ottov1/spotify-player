@@ -6,7 +6,7 @@ use std::{
 };
 
 use player_core::{
-    Album, AlbumDetail, Artist, ArtistBio, ArtistDetail, Core, CoreConfig, DEVICE_NAME, Features,
+    Album, AlbumDetail, Artist, ArtistDetail, Bio, Core, CoreConfig, DEVICE_NAME, Features,
     HistoryItem, PlayerState, SearchResults, Track, WEB_REDIRECT_URI,
 };
 use serde::Serialize;
@@ -155,7 +155,21 @@ pub async fn artist(state: State<'_, AppState>, id: String) -> CmdResult<ArtistD
 }
 
 #[tauri::command]
-pub async fn artist_bio(state: State<'_, AppState>, id: String) -> CmdResult<Option<ArtistBio>> {
+pub async fn album_bio(
+    state: State<'_, AppState>,
+    id: String,
+    name: String,
+    artist_id: Option<String>,
+) -> CmdResult<Option<Bio>> {
+    let catalog = core(&state)?.catalog();
+    catalog
+        .album_bio(&id, &name, artist_id.as_deref())
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn artist_bio(state: State<'_, AppState>, id: String) -> CmdResult<Option<Bio>> {
     core(&state)?.catalog().artist_bio(&id).await.map_err(err)
 }
 

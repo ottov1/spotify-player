@@ -69,9 +69,9 @@ pub struct ArtistDetail {
     pub followed: bool,
 }
 
-/// Artist bio from Wikipedia (the Web API has none). `url` credits the source.
+/// Artist or album bio from Wikipedia (the Web API has none). `url` credits the source.
 #[derive(Debug, Clone, Serialize)]
-pub struct ArtistBio {
+pub struct Bio {
     pub summary: String,
     pub url: String,
 }
