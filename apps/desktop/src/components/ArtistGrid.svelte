@@ -19,8 +19,10 @@
 <style>
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 22px 18px;
+    /* Tiles of 150px+, but never fewer than 2 per row (narrow windows shrink the tiles). */
+    --gap: 18px;
+    grid-template-columns: repeat(auto-fill, minmax(min(150px, calc((100% - var(--gap)) / 2)), 1fr));
+    gap: 22px var(--gap);
   }
 
   .tile {
