@@ -131,4 +131,19 @@
     gap: 12px;
     margin-top: 18px;
   }
+
+  /* Phone layout: cover above the title, smaller type. */
+  :global(.compact) header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  :global(.compact) .art {
+    width: 160px;
+  }
+
+  :global(.compact) h1 {
+    font-size: 28px;
+  }
 </style>

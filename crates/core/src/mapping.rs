@@ -69,7 +69,14 @@ pub fn artist(a: &api::Artist) -> Artist {
 }
 
 pub fn history_item(h: &api::PlayHistory) -> HistoryItem {
-    let t = &h.track;
+    HistoryItem {
+        played_at: h.played_at.clone(),
+        track: now_playing(&h.track),
+    }
+}
+
+/// A Web API track as the player shows it.
+pub fn now_playing(t: &api::Track) -> NowPlaying {
     let artists = t
         .track
         .artists
@@ -84,16 +91,13 @@ pub fn history_item(h: &api::PlayHistory) -> HistoryItem {
         name: t.album.name.clone(),
     };
 
-    HistoryItem {
-        played_at: h.played_at.clone(),
-        track: NowPlaying {
-            uri: t.track.uri.clone(),
-            name: t.track.name.clone(),
-            artists,
-            album: Some(album),
-            image: pick_image(&t.album.images),
-            duration_ms: t.track.duration_ms,
-        },
+    NowPlaying {
+        uri: t.track.uri.clone(),
+        name: t.track.name.clone(),
+        artists,
+        album: Some(album),
+        image: pick_image(&t.album.images),
+        duration_ms: t.track.duration_ms,
     }
 }
 

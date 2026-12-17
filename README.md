@@ -2,13 +2,14 @@
 
 Desktop Spotify client in Rust: browse saved albums and followed artists, search, save/remove, play.
 Tauri 2 + Svelte UI, Spotify Soloist (official headless player) for audio, Spotify Web API for library and search.
+Can also act as a remote control for any Spotify device instead of playing locally.
 
 **Personal use only.** Development Mode Spotify apps are capped at 5 users.
 
 ## Requirements
 
 - Spotify **Premium** (Soloist keys, and Development Mode apps since Feb 2026)
-- Apple Silicon Mac (Soloist ships no Intel Mac build)
+- Apple Silicon Mac for local playback (Soloist ships no Intel Mac build); remote control works anywhere
 - Rust (`rustup`), Node 22+, pnpm, Xcode command line tools
 
 ## One-time setup
@@ -16,12 +17,15 @@ Tauri 2 + Svelte UI, Spotify Soloist (official headless player) for audio, Spoti
 1. Create an app at <https://developer.spotify.com/dashboard>
    - Redirect URI: `http://127.0.0.1:8888/callback`
    - API: Web API
-2. Create a Soloist API key at <https://developer.spotify.com/dashboard/soloist>.
-3. Paste both into the desktop app (first launch, or Settings). The client ID goes to
-   `~/Library/Application Support/spotify-player/config.json` (`SPOTIFY_CLIENT_ID` overrides it);
+2. Pick where audio plays (first launch, or Settings):
+   - **This computer**: create a Soloist API key at <https://developer.spotify.com/dashboard/soloist>.
+   - **Another Spotify device**: no key. The app remote-controls whatever Spotify device is active
+     (phone, speaker, the Spotify desktop app).
+3. Paste the client ID (and key) into the desktop app. Client ID and player go to
+   `~/Library/Application Support/spotify-player/config.json` (`SPOTIFY_CLIENT_ID` overrides the ID);
    the key goes to Soloist's own store via `soloist setup-api-key` (stdin, never on a command line).
-4. Pair the player once: open Spotify on your phone or computer (same network), open the device
-   list and pick "Spotify Player (Rust)". Soloist remembers the session.
+4. Soloist only: pair the player once. Open Spotify on your phone or computer (same network), open
+   the device list and pick "Spotify Player (Rust)". Soloist remembers the session.
 
 First launch opens a browser tab for the Web API login (refresh token kept in `refresh_token`, mode 600, in the data dir).
 
@@ -41,6 +45,7 @@ at the same position, unless another device is playing. Volume is remembered (10
   artists elsewhere (artist pages, search, album header, queue, now-playing bar).
 - **Search**: library hits first, then the catalog.
 - macOS Now Playing and media keys control playback. Window size and position are remembered.
+- Narrow the window below 720px for the phone layout: bottom tabs and a mini-player.
 
 | Shortcut | Action |
 | --- | --- |
@@ -73,6 +78,7 @@ apps/desktop (Tauri + Svelte)     apps/cli (clap)
             └────────────┬─────────────┘
                          ▼
 crates/core      Core ─► Library · Catalog · Search · Playback services, domain types
+                         │            Playback ─► dyn Player: SoloistPlayer | ConnectPlayer
                          │
          ┌───────────────┼────────────────┬──────────────────┐
          ▼               ▼                ▼                  ▼
@@ -83,9 +89,12 @@ Web API (reqwest)    Soloist child process    SQLite (FTS5) +         Wikipedia 
 
 Each layer talks only to the one below. Apps never see HTTP, SQL or Soloist types.
 
-- **Playback**: Soloist runs as a Spotify Connect device ("Spotify Player (Rust)"), controlled over
-  its local WebSocket API. Starting an album at a given track goes through the Web API
-  (`/me/player/play` with an offset). Your phone can control it too.
+- **Playback**: behind `trait Player` (`crates/core/src/player/`), picked in Settings.
+  - `SoloistPlayer`: Soloist runs as a Spotify Connect device ("Spotify Player (Rust)"), controlled
+    over its local WebSocket API. Starting an album at a given track goes through the Web API
+    (`/me/player/play` with an offset). Your phone can control it too.
+  - `ConnectPlayer`: no local audio. Commands go to the active device through the Web API; state
+    is polled (`/me/player` every 2 s while playing, 5 s otherwise; position extrapolated between).
 - **Library**: cached in SQLite; full sync on startup and via "Sync library".
 - **Search**: local library hits (FTS5 prefix match) above catalog results; 10 per page (API limit).
 - **Bios**: the Web API has none. Wikidata maps the Spotify artist id (P1902) or album id (P2205)
@@ -98,4 +107,5 @@ Each layer talks only to the one below. Apps never see HTTP, SQL or Soloist type
 2. `crates/spotify-api/src/client.rs`: async/await, `Mutex`, loops with retry
 3. `crates/core/src/library.rs`: generics with trait bounds (`decode_all`), iterators, error conversion with `From`
 4. `crates/engine/src/`: child processes, WebSockets, channels, `tokio::spawn`, serde tagged enums (`protocol.rs`)
-5. `apps/desktop/src-tauri/src/commands.rs`: lifetimes (`core<'a>`), `OnceCell`
+5. `crates/core/src/player/`: traits and trait objects (`Box<dyn Player>`), `async_trait`, `watch` channels
+6. `apps/desktop/src-tauri/src/commands.rs`: lifetimes (`core<'a>`), `OnceCell`

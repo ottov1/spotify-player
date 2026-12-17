@@ -14,6 +14,7 @@
     queue: "Next in queue",
     context: "Next from the album",
     autoplay: "Autoplay",
+    upcoming: "Up next",
   };
 
   /** History rows left visible above "Now playing" on open. */
@@ -113,13 +114,15 @@
         {#if track.album}
           {@const album = track.album}
           &nbsp;·&nbsp;
-          {#if album.id}
-            {@const albumId = album.id}
-            <button class="link" onclick={() => router.push({ name: "album", id: albumId })}>{album.name}</button>
-            <LikedMark kind="album" id={albumId} />
-          {:else}
-            {album.name}
-          {/if}
+          <span class="album">
+            {#if album.id}
+              {@const albumId = album.id}
+              <button class="link" onclick={() => router.push({ name: "album", id: albumId })}>{album.name}</button>
+              <LikedMark kind="album" id={albumId} />
+            {:else}
+              <span class="album-name">{album.name}</span>
+            {/if}
+          </span>
         {/if}
       </div>
     </div>
@@ -216,6 +219,27 @@
 
   .artists {
     font-size: 13px;
+  }
+
+  /* Artists keep their width; the album shrinks and ends in "…" (buttons can't be cut mid-text otherwise). */
+  .artists {
+    display: flex;
+    align-items: center;
+  }
+
+  .album {
+    display: flex;
+    align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .album .link,
+  .album-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .meta {

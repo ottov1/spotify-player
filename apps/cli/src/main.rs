@@ -18,7 +18,7 @@ use tokio::{
 
 const VOLUME_STEP: u8 = 10;
 
-const PAIR_HINT: &str = "Pair once: open Spotify on your phone or computer (same network), pick this device from the device list.";
+const PAIR_HINT: &str = "Soloist: pair once by picking this device in a Spotify app's device list (same network). Remote control: open Spotify on any device.";
 
 #[derive(Parser)]
 #[command(about = "Spotify library + player")]
@@ -92,7 +92,7 @@ async fn play(playback: &PlaybackService, album_uri: &str, track: Option<String>
 
     match track {
         Some(track_uri) => playback.play_album_from(album_uri, &track_uri).await?,
-        None => playback.play_album(album_uri)?,
+        None => playback.play_album(album_uri).await?,
     }
 
     println!("[enter/p] pause/play  [n] next  [b] back  [+/-] volume  [q] quit");
@@ -110,11 +110,11 @@ async fn play(playback: &PlaybackService, album_uri: &str, track: Option<String>
                 let volume = state.borrow().volume;
 
                 match line.trim() {
-                    "" | "p" => playback.toggle()?,
-                    "n" => playback.next()?,
-                    "b" => playback.prev()?,
-                    "+" => playback.set_volume(volume.saturating_add(VOLUME_STEP))?,
-                    "-" => playback.set_volume(volume.saturating_sub(VOLUME_STEP))?,
+                    "" | "p" => playback.toggle().await?,
+                    "n" => playback.next().await?,
+                    "b" => playback.prev().await?,
+                    "+" => playback.set_volume(volume.saturating_add(VOLUME_STEP)).await?,
+                    "-" => playback.set_volume(volume.saturating_sub(VOLUME_STEP)).await?,
                     "q" => break,
                     other => println!("unknown command: {other}"),
                 }

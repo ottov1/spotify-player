@@ -7,7 +7,7 @@ use std::{
 
 use player_core::{
     Album, AlbumDetail, Artist, ArtistDetail, Bio, Core, CoreConfig, DEVICE_NAME, Features,
-    HistoryItem, PlayerState, SearchResults, Track, WEB_REDIRECT_URI,
+    HistoryItem, PlayerKind, PlayerState, SearchResults, Track, WEB_REDIRECT_URI,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -61,11 +61,13 @@ pub async fn init(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
 }
 
 /// What the setup screen shows: current client ID (null on first run), the URI to register,
-/// and whether the Soloist API key is saved (the key itself never goes back to the UI).
+/// the selected player, and whether the Soloist API key is saved (the key never goes back).
 #[derive(Serialize)]
 pub struct SpotifyApp {
     client_id: Option<String>,
     redirect_uri: &'static str,
+    player: PlayerKind,
+    soloist_supported: bool,
     player_key_set: bool,
     device_name: &'static str,
 }
@@ -75,21 +77,24 @@ pub fn spotify_app() -> CmdResult<SpotifyApp> {
     Ok(SpotifyApp {
         client_id: CoreConfig::client_id().map_err(err)?,
         redirect_uri: WEB_REDIRECT_URI,
+        player: CoreConfig::player().map_err(err)?,
+        soloist_supported: CoreConfig::soloist_supported(),
         player_key_set: CoreConfig::has_player_key().map_err(err)?,
         device_name: DEVICE_NAME,
     })
 }
 
-/// Saves the client ID and, when given, the Soloist key (first save downloads Soloist).
+/// Saves client ID and player and, when given, the Soloist key (first save downloads Soloist).
 /// Restarts the app if a Core already started with the old settings.
 #[tauri::command]
 pub async fn save_setup(
     app: AppHandle,
     state: State<'_, AppState>,
     client_id: String,
+    player: PlayerKind,
     player_key: Option<String>,
 ) -> CmdResult<()> {
-    CoreConfig::save_client_id(&client_id).map_err(err)?;
+    CoreConfig::save(&client_id, player).map_err(err)?;
     if let Some(key) = player_key.filter(|k| !k.trim().is_empty()) {
         CoreConfig::save_player_key(&key).await.map_err(err)?;
     }
@@ -202,6 +207,7 @@ pub async fn play_album(state: State<'_, AppState>, uri: String) -> CmdResult<()
         .playback()
         .map_err(err)?
         .play_album(&uri)
+        .await
         .map_err(err)
 }
 
@@ -217,17 +223,32 @@ pub async fn play_track(state: State<'_, AppState>, track: Track) -> CmdResult<(
 
 #[tauri::command]
 pub async fn toggle(state: State<'_, AppState>) -> CmdResult<()> {
-    core(&state)?.playback().map_err(err)?.toggle().map_err(err)
+    core(&state)?
+        .playback()
+        .map_err(err)?
+        .toggle()
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
 pub async fn next(state: State<'_, AppState>) -> CmdResult<()> {
-    core(&state)?.playback().map_err(err)?.next().map_err(err)
+    core(&state)?
+        .playback()
+        .map_err(err)?
+        .next()
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
 pub async fn prev(state: State<'_, AppState>) -> CmdResult<()> {
-    core(&state)?.playback().map_err(err)?.prev().map_err(err)
+    core(&state)?
+        .playback()
+        .map_err(err)?
+        .prev()
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]
@@ -236,6 +257,7 @@ pub async fn seek(state: State<'_, AppState>, position_ms: u32) -> CmdResult<()>
         .playback()
         .map_err(err)?
         .seek(position_ms)
+        .await
         .map_err(err)
 }
 
@@ -245,6 +267,7 @@ pub async fn set_volume(state: State<'_, AppState>, percent: u8) -> CmdResult<()
         .playback()
         .map_err(err)?
         .set_volume(percent)
+        .await
         .map_err(err)
 }
 

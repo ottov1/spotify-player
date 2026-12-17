@@ -3,12 +3,12 @@
 //!   ┌──────────── apps: cli, desktop ─────────────┐
 //!   └──────────────────────┬──────────────────────┘
 //!                          ▼
-//!   Core ─► LibraryService · CatalogService · SearchService · PlaybackService
-//!                          │
-//!          ┌───────────────┼────────────────┐
-//!          ▼               ▼                ▼
-//!     spotify-api       engine            store
-//!     (Web API)       (Soloist)     (SQLite, token file)
+//!   Core ─► LibraryService · CatalogService · SearchService · PlaybackService ─► dyn Player
+//!                          │                                        (Soloist | Connect)
+//!          ┌───────────────┼────────────────┬──────────────┐
+//!          ▼               ▼                ▼              ▼
+//!     spotify-api       engine            store           wiki
+//!     (Web API)       (Soloist)     (SQLite, token file)  (bios)
 
 mod catalog;
 mod domain;
@@ -16,11 +16,13 @@ mod error;
 mod library;
 mod mapping;
 mod playback;
+mod player;
 mod search;
 
 use std::{path::PathBuf, sync::Arc};
 
 use engine::{Engine, EngineConfig, Installation};
+use player::{ConnectPlayer, Player, SoloistPlayer};
 use serde::{Deserialize, Serialize};
 use spotify_api::{Authenticator, WebApi};
 use store::{LibraryDb, Secrets};
@@ -59,11 +61,24 @@ pub struct CoreConfig {
     pub client_id: String,
     /// e.g. `~/Library/Application Support/spotify-player`.
     pub data_dir: PathBuf,
+    pub player: PlayerKind,
 }
 
+/// `config.json`, e.g. `{"client_id": "…", "player": "soloist"}`.
 #[derive(Serialize, Deserialize)]
 struct ConfigFile {
     client_id: String,
+    /// Missing in files written before players were selectable.
+    #[serde(default = "default_player")]
+    player: PlayerKind,
+}
+
+/// Local audio where Soloist runs, else remote control.
+fn default_player() -> PlayerKind {
+    match engine::supported() {
+        true => PlayerKind::Soloist,
+        false => PlayerKind::Connect,
+    }
 }
 
 /// Spotify client IDs are 32 hex chars, e.g. `0123456789abcdef0123456789abcdef`.
@@ -83,6 +98,7 @@ impl CoreConfig {
         Ok(Self {
             client_id,
             data_dir,
+            player: Self::player()?,
         })
     }
 
@@ -91,18 +107,21 @@ impl CoreConfig {
         if let Ok(id) = std::env::var(CLIENT_ID_ENV) {
             return Ok(Some(id));
         }
-
-        let path = data_dir()?.join(CONFIG_FILE);
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            return Ok(None);
-        };
-
-        let file: ConfigFile = serde_json::from_str(&text)?;
-        Ok(Some(file.client_id))
+        Ok(read_config()?.map(|file| file.client_id))
     }
 
-    /// Validates and writes the client ID to `config.json`. Takes effect on next `Core::start`.
-    pub fn save_client_id(id: &str) -> Result<(), CoreError> {
+    /// The selected player; the platform default until one is saved.
+    pub fn player() -> Result<PlayerKind, CoreError> {
+        Ok(read_config()?.map_or_else(default_player, |file| file.player))
+    }
+
+    /// Whether this machine can run the local player at all.
+    pub fn soloist_supported() -> bool {
+        engine::supported()
+    }
+
+    /// Validates and writes client ID and player to `config.json`. Takes effect on next `Core::start`.
+    pub fn save(id: &str, player: PlayerKind) -> Result<(), CoreError> {
         // A saved file would be silently shadowed by the env var.
         if std::env::var(CLIENT_ID_ENV).is_ok() {
             return Err(CoreError::Config(format!(
@@ -117,13 +136,29 @@ impl CoreConfig {
             )));
         }
 
+        if player == PlayerKind::Soloist && !engine::supported() {
+            return Err(CoreError::Config(
+                "Soloist has no build for this computer: use remote control".into(),
+            ));
+        }
+
         let file = ConfigFile {
             client_id: id.to_string(),
+            player,
         };
         let path = data_dir()?.join(CONFIG_FILE);
         std::fs::write(path, serde_json::to_string_pretty(&file)?)?;
         Ok(())
     }
+}
+
+/// `config.json`, or None before the first save.
+fn read_config() -> Result<Option<ConfigFile>, CoreError> {
+    let path = data_dir()?.join(CONFIG_FILE);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(None);
+    };
+    Ok(Some(serde_json::from_str(&text)?))
 }
 
 /// e.g. `~/Library/Application Support/spotify-player`, created on first use.
@@ -187,18 +222,8 @@ impl Core {
         let playback = match features {
             Features::LibraryOnly => None,
             Features::Full => {
-                let engine = Engine::start(EngineConfig {
-                    device_name: DEVICE_NAME.into(),
-                    bin_dir: config.data_dir.join(SOLOIST_BIN_DIR),
-                    data_dir: config.data_dir.join(SOLOIST_DATA_DIR),
-                    cache_dir: soloist_cache_dir(&config.data_dir),
-                })
-                .await?;
-                Some(PlaybackService::new(
-                    engine,
-                    api.clone(),
-                    DEVICE_NAME.into(),
-                )?)
+                let player = start_player(&config, api.clone()).await?;
+                Some(PlaybackService::new(player, api.clone()))
             }
         };
 
@@ -225,6 +250,26 @@ impl Core {
     pub fn playback(&self) -> Result<&PlaybackService, CoreError> {
         self.playback.as_ref().ok_or(CoreError::PlaybackDisabled)
     }
+}
+
+/// The configured player: spawns (or reattaches to) Soloist, or starts polling for Connect.
+async fn start_player(config: &CoreConfig, api: Arc<WebApi>) -> Result<Box<dyn Player>, CoreError> {
+    if config.player == PlayerKind::Connect {
+        return Ok(Box::new(ConnectPlayer::new(api)));
+    }
+
+    let engine = Engine::start(EngineConfig {
+        device_name: DEVICE_NAME.into(),
+        bin_dir: config.data_dir.join(SOLOIST_BIN_DIR),
+        data_dir: config.data_dir.join(SOLOIST_DATA_DIR),
+        cache_dir: soloist_cache_dir(&config.data_dir),
+    })
+    .await?;
+    Ok(Box::new(SoloistPlayer::new(
+        engine,
+        api,
+        DEVICE_NAME.into(),
+    )?))
 }
 
 /// Reuses the stored refresh token when it still works, else logs in via browser.

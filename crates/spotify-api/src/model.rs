@@ -93,7 +93,7 @@ pub struct SimpleTrack {
 }
 
 /// Track with its album, as returned by search.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Track {
     #[serde(flatten)]
     pub track: SimpleTrack,
@@ -127,6 +127,9 @@ pub struct Device {
     pub id: Option<String>,
     pub name: String,
     pub is_active: bool,
+    /// Null for devices without volume control.
+    #[serde(default)]
+    pub volume_percent: Option<u8>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -146,4 +149,33 @@ pub struct PlayHistory {
 pub struct Playback {
     pub device: Device,
     pub is_playing: bool,
+    /// Position in the current item when the response was made.
+    #[serde(default)]
+    pub progress_ms: Option<u32>,
+    #[serde(default)]
+    pub item: Option<PlayingItem>,
+}
+
+/// What a session plays: a track, or something we don't model (podcast episode, ad).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+pub enum PlayingItem {
+    Track(Box<Track>),
+    Other(serde_json::Value),
+}
+
+impl PlayingItem {
+    pub fn track(&self) -> Option<&Track> {
+        match self {
+            Self::Track(t) => Some(t),
+            Self::Other(_) => None,
+        }
+    }
+}
+
+/// `GET /me/player/queue`: up next, in play order (user queue first, then context).
+#[derive(Debug, Deserialize)]
+pub struct Queue {
+    #[serde(default)]
+    pub queue: Vec<PlayingItem>,
 }

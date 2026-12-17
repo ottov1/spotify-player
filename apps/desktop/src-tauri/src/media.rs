@@ -131,24 +131,30 @@ fn playback(state: &PlayerState) -> MediaPlayback {
     }
 }
 
-/// Media key or Control Center button → player command.
+/// Media key or Control Center button → player command. Commands may hit the network
+/// (remote control), so they run off the main thread.
 fn handle(app: &AppHandle, event: MediaControlEvent) {
-    let state = app.state::<AppState>();
-    let Some(core) = state.core() else { return };
-    let Ok(playback) = core.playback() else {
-        return;
-    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let Some(core) = state.core() else { return };
+        let Ok(playback) = core.playback() else {
+            return;
+        };
 
-    let result = match &event {
-        MediaControlEvent::Play => playback.resume(),
-        MediaControlEvent::Pause | MediaControlEvent::Stop => playback.pause(),
-        MediaControlEvent::Toggle => playback.toggle(),
-        MediaControlEvent::Next => playback.next(),
-        MediaControlEvent::Previous => playback.prev(),
-        MediaControlEvent::SetPosition(MediaPosition(at)) => playback.seek(at.as_millis() as u32),
-        _ => Ok(()),
-    };
-    if let Err(e) = result {
-        log::warn!("media control {event:?}: {e}");
-    }
+        let result = match &event {
+            MediaControlEvent::Play => playback.resume().await,
+            MediaControlEvent::Pause | MediaControlEvent::Stop => playback.pause().await,
+            MediaControlEvent::Toggle => playback.toggle().await,
+            MediaControlEvent::Next => playback.next().await,
+            MediaControlEvent::Previous => playback.prev().await,
+            MediaControlEvent::SetPosition(MediaPosition(at)) => {
+                playback.seek(at.as_millis() as u32).await
+            }
+            _ => Ok(()),
+        };
+        if let Err(e) = result {
+            log::warn!("media control {event:?}: {e}");
+        }
+    });
 }
