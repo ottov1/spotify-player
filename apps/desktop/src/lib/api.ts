@@ -61,6 +61,12 @@ export interface AlbumDetail {
   saved: boolean;
 }
 
+/** Wikipedia lead paragraph; `url` is the article (credit the source). */
+export interface ArtistBio {
+  summary: string;
+  url: string;
+}
+
 export interface ArtistDetail {
   artist: Artist;
   albums: Album[];
@@ -153,6 +159,7 @@ export const api = {
 
   album: (id: string) => invoke<AlbumDetail>("album", { id }),
   artist: (id: string) => invoke<ArtistDetail>("artist", { id }),
+  artistBio: (id: string) => invoke<ArtistBio | null>("artist_bio", { id }),
   search: (query: string, offset: number) => invoke<SearchResults>("search", { query, offset }),
 
   save: (uri: string) => invoke<void>("save", { uri }),

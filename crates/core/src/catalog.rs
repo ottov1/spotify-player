@@ -1,12 +1,16 @@
-//! Album and artist pages: full track lists, discographies, saved/followed state.
+//! Album and artist pages: full track lists, discographies, saved/followed state, bios.
 
-use std::sync::Arc;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use spotify_api::{ARTIST_ALBUMS_PAGE_SIZE, WebApi};
 use tokio::task::JoinSet;
+use wiki::Wiki;
 
 use crate::{
-    domain::{AlbumDetail, ArtistDetail},
+    domain::{AlbumDetail, ArtistBio, ArtistDetail},
     error::CoreError,
     mapping,
 };
@@ -16,11 +20,35 @@ const MAX_ARTIST_ALBUMS: u32 = 200;
 
 pub struct CatalogService {
     api: Arc<WebApi>,
+    wiki: Wiki,
+    /// Bios by artist id, misses included: they rarely change, and back-navigation is common.
+    bios: Mutex<HashMap<String, Option<ArtistBio>>>,
 }
 
 impl CatalogService {
-    pub(crate) fn new(api: Arc<WebApi>) -> Self {
-        Self { api }
+    pub(crate) fn new(api: Arc<WebApi>, wiki: Wiki) -> Self {
+        Self {
+            api,
+            wiki,
+            bios: Mutex::default(),
+        }
+    }
+
+    /// Wikipedia lead paragraph, matched on the Spotify id. `None` if there's no article.
+    pub async fn artist_bio(&self, id: &str) -> Result<Option<ArtistBio>, CoreError> {
+        if let Some(cached) = self.bios.lock().expect("bio cache poisoned").get(id) {
+            return Ok(cached.clone());
+        }
+
+        let bio = self.wiki.artist_summary(id).await?.map(|s| ArtistBio {
+            summary: s.extract,
+            url: s.url,
+        });
+        self.bios
+            .lock()
+            .expect("bio cache poisoned")
+            .insert(id.to_string(), bio.clone());
+        Ok(bio)
     }
 
     /// Album with every track (pages beyond the first 50 fetched as needed).

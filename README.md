@@ -74,11 +74,11 @@ apps/desktop (Tauri + Svelte)     apps/cli (clap)
                          ▼
 crates/core      Core ─► Library · Catalog · Search · Playback services, domain types
                          │
-         ┌───────────────┼────────────────┐
-         ▼               ▼                ▼
-crates/spotify-api   crates/engine            crates/store
-Web API (reqwest)    Soloist child process    SQLite (FTS5) + token file
-                     over local WebSocket
+         ┌───────────────┼────────────────┬──────────────────┐
+         ▼               ▼                ▼                  ▼
+crates/spotify-api   crates/engine            crates/store            crates/wiki
+Web API (reqwest)    Soloist child process    SQLite (FTS5) +         Wikipedia bios
+                     over local WebSocket     token file              via Wikidata
 ```
 
 Each layer talks only to the one below. Apps never see HTTP, SQL or Soloist types.
@@ -88,6 +88,8 @@ Each layer talks only to the one below. Apps never see HTTP, SQL or Soloist type
   (`/me/player/play` with an offset). Your phone can control it too.
 - **Library**: cached in SQLite; full sync on startup and via "Sync library".
 - **Search**: local library hits (FTS5 prefix match) above catalog results; 10 per page (API limit).
+- **Artist bios**: the Web API has none. Wikidata maps the Spotify artist id (property P1902) to an
+  English Wikipedia article; its lead paragraph shows on the artist page. No key needed.
 
 ## Reading order for learning Rust
 

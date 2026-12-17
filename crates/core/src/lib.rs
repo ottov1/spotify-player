@@ -204,7 +204,7 @@ impl Core {
 
         Ok(Self {
             library: LibraryService::new(api.clone(), db.clone()),
-            catalog: CatalogService::new(api.clone()),
+            catalog: CatalogService::new(api.clone(), wiki::Wiki::new()?),
             search: SearchService::new(api, db),
             playback,
         })

@@ -14,6 +14,9 @@ pub enum CoreError {
     #[error(transparent)]
     Store(#[from] store::StoreError),
 
+    #[error(transparent)]
+    Wiki(#[from] wiki::WikiError),
+
     #[error("cache data corrupt: {0}")]
     Json(#[from] serde_json::Error),
 
