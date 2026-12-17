@@ -45,6 +45,7 @@ fn main() {
             commands::library_sync,
             commands::album,
             commands::artist,
+            commands::artist_bio,
             commands::search,
             commands::save,
             commands::remove,

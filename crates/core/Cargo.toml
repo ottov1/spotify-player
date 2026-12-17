@@ -7,6 +7,7 @@ edition.workspace = true
 spotify-api.workspace = true
 engine.workspace = true
 store.workspace = true
+wiki.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

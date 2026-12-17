@@ -26,4 +26,5 @@ clap = { version = "4", features = ["derive"] }
 spotify-api = { path = "crates/spotify-api" }
 engine = { path = "crates/engine" }
 store = { path = "crates/store" }
+wiki = { path = "crates/wiki" }
 player-core = { path = "crates/core" }
