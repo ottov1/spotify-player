@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use spotify_api::WebApi;
+use spotify_api::{ARTIST_ALBUMS_PAGE_SIZE, WebApi};
+use tokio::task::JoinSet;
 
 use crate::{
     domain::{AlbumDetail, ArtistDetail},
@@ -10,7 +11,7 @@ use crate::{
     mapping,
 };
 
-/// Discography cap: 4 pages of 50 covers nearly every artist without hammering the API.
+/// Discography cap: 20 pages of 10 covers nearly every artist without hammering the API.
 const MAX_ARTIST_ALBUMS: u32 = 200;
 
 pub struct CatalogService {
@@ -56,16 +57,27 @@ impl CatalogService {
     /// Artist with albums and singles, newest first as Spotify orders them.
     pub async fn artist(&self, id: &str) -> Result<ArtistDetail, CoreError> {
         let artist = mapping::artist(&self.api.artist(id).await?);
-        let mut albums = Vec::new();
 
-        loop {
-            let page = self.api.artist_albums(id, albums.len() as u32).await?;
+        // First page tells the total; the rest (10 per page) load in parallel.
+        let first = self.api.artist_albums(id, 0).await?;
+        let total = first.total.min(MAX_ARTIST_ALBUMS);
+        let mut albums: Vec<_> = first.items.iter().map(mapping::album).collect();
+
+        let mut pages = JoinSet::new();
+        for offset in (ARTIST_ALBUMS_PAGE_SIZE..total).step_by(ARTIST_ALBUMS_PAGE_SIZE as usize) {
+            let (api, id) = (self.api.clone(), id.to_string());
+            pages.spawn(async move { (offset, api.artist_albums(&id, offset).await) });
+        }
+
+        // Pages finish in any order: sort by offset to keep Spotify's ordering.
+        let mut rest = Vec::new();
+        while let Some(joined) = pages.join_next().await {
+            let (offset, page) = joined.expect("album page task panicked");
+            rest.push((offset, page?));
+        }
+        rest.sort_by_key(|(offset, _)| *offset);
+        for (_, page) in rest {
             albums.extend(page.items.iter().map(mapping::album));
-
-            let capped = albums.len() as u32 >= MAX_ARTIST_ALBUMS;
-            if page.next.is_none() || page.items.is_empty() || capped {
-                break;
-            }
         }
 
         let followed = self.is_saved(&artist.uri).await?;

@@ -8,7 +8,9 @@ use crate::{
 };
 
 const TRACKS_PAGE_SIZE: u32 = 50;
-const ARTIST_ALBUMS_PAGE_SIZE: u32 = 50;
+
+/// Artist albums caps `limit` at 10 (default 5); larger values get 400 "Invalid limit".
+pub const ARTIST_ALBUMS_PAGE_SIZE: u32 = 10;
 
 /// Search caps `limit` at 10 since Feb 2026.
 pub const SEARCH_PAGE_SIZE: u32 = 10;
