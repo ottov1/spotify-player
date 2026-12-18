@@ -65,6 +65,8 @@
         artists: [...results.artists, ...page.artists],
         albums: [...results.albums, ...page.albums],
         tracks: [...results.tracks, ...page.tracks],
+        // Keep the first page's order: sections don't jump while paging.
+        sections: results.sections,
         next_offset: page.next_offset,
       };
     } catch (e) {
@@ -120,20 +122,18 @@
     </div>
   {/if}
 
-  {#if results.tracks.length}
-    <h2 class="section-title">Songs</h2>
-    <TrackList tracks={results.tracks} variant="search" />
-  {/if}
-
-  {#if results.artists.length}
-    <h2 class="section-title">Artists</h2>
-    <ArtistGrid artists={results.artists} />
-  {/if}
-
-  {#if results.albums.length}
-    <h2 class="section-title">Albums</h2>
-    <AlbumGrid albums={results.albums} />
-  {/if}
+  {#each results.sections as section (section)}
+    {#if section === "tracks" && results.tracks.length}
+      <h2 class="section-title">Songs</h2>
+      <TrackList tracks={results.tracks} variant="search" />
+    {:else if section === "artists" && results.artists.length}
+      <h2 class="section-title">Artists</h2>
+      <ArtistGrid artists={results.artists} />
+    {:else if section === "albums" && results.albums.length}
+      <h2 class="section-title">Albums</h2>
+      <AlbumGrid albums={results.albums} />
+    {/if}
+  {/each}
 
   {#if results.next_offset}
     <div class="more">
