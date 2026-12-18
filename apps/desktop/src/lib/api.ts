@@ -98,8 +98,12 @@ export interface SearchResults {
   artists: Artist[];
   albums: Album[];
   tracks: Track[];
+  /** Catalog sections, closest match to the query first. */
+  sections: SearchSection[];
   next_offset: number | null;
 }
+
+export type SearchSection = "tracks" | "artists" | "albums";
 
 export type PlayStatus = "stopped" | "loading" | "playing" | "paused";
 

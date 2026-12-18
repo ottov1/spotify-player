@@ -101,8 +101,18 @@ pub struct SearchResults {
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub tracks: Vec<Track>,
+    /// Catalog sections, closest match to the query first.
+    pub sections: Vec<SearchSection>,
     /// Pass back as `offset` for "show more". `None` when exhausted.
     pub next_offset: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchSection {
+    Tracks,
+    Artists,
+    Albums,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
