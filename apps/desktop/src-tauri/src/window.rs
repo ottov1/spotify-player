@@ -46,6 +46,13 @@ pub fn save_on_change(app: &AppHandle, event: &WindowEvent) {
     });
 }
 
+/// `set_focus` alone leaves a window minimized to the Dock.
+pub fn bring_to_front(window: &WebviewWindow) -> tauri::Result<()> {
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
+}
+
 pub fn fit_to_screen(window: &WebviewWindow) -> tauri::Result<()> {
     if window.is_maximized()? {
         return Ok(());

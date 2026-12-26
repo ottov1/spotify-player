@@ -20,6 +20,15 @@ fn main() {
     env_logger::init();
 
     tauri::Builder::default()
+        // First, so a second launch exits before touching Soloist or the login token.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            let Some(main) = app.get_webview_window(MAIN_WINDOW) else {
+                return;
+            };
+            if let Err(e) = window::bring_to_front(&main) {
+                log::warn!("focusing the window: {e}");
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         // Remembers size, position and maximized state across runs.
         .plugin(

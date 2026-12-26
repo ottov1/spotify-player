@@ -71,6 +71,9 @@ cargo run -p cli -- play spotify:album:<id>
 
 Build a `.app`: `pnpm tauri build` in `apps/desktop`.
 
+Only one instance runs at a time: quit the installed app before `pnpm tauri dev`, or dev exits
+and focuses the installed one.
+
 ## Architecture
 
 ```
