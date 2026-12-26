@@ -70,7 +70,7 @@ pub struct CachedItem {
     pub name: String,
     /// Searchable secondary text, e.g. album artists.
     pub subtitle: String,
-    /// e.g. `added_at` for albums, lowercase name for artists.
+    /// e.g. `added_at` for albums, follow rank for artists.
     pub sort_key: String,
     /// Caller-owned JSON.
     pub data: String,

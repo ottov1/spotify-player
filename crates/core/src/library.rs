@@ -38,16 +38,16 @@ impl LibraryService {
         decode_all(&items)
     }
 
-    /// Alphabetical. Syncs on first use.
+    /// Newest followed first. Syncs on first use.
     pub async fn artists(&self) -> Result<Vec<Artist>, CoreError> {
         let mut items = self
             .db
-            .list(store::ItemKind::Artist, SortOrder::Ascending)?;
+            .list(store::ItemKind::Artist, SortOrder::Descending)?;
         if items.is_empty() {
             self.sync_artists().await?;
             items = self
                 .db
-                .list(store::ItemKind::Artist, SortOrder::Ascending)?;
+                .list(store::ItemKind::Artist, SortOrder::Descending)?;
         }
         decode_all(&items)
     }
@@ -69,7 +69,7 @@ impl LibraryService {
             }
             ItemKind::Artist => {
                 let artist = self.api.artist(id_of(uri)).await?;
-                artist_item(&mapping::artist(&artist))?
+                artist_item(&mapping::artist(&artist), &now())?
             }
         };
         self.db.upsert(&item)?;
@@ -110,20 +110,26 @@ impl LibraryService {
     }
 
     async fn sync_artists(&self) -> Result<(), CoreError> {
-        let mut items = Vec::new();
+        let mut artists = Vec::new();
         let mut after: Option<String> = None;
 
         loop {
             let page = self.api.followed_artists(after.as_deref()).await?;
-            for artist in &page.items {
-                items.push(artist_item(&mapping::artist(artist))?);
-            }
+            artists.extend(page.items.iter().map(mapping::artist));
 
             after = page.cursors.and_then(|c| c.after);
             if page.next.is_none() || after.is_none() {
                 break;
             }
         }
+
+        // Spotify gives no follow date but lists newest first (observed, undocumented):
+        // rank by position, e.g. first of 574 → 574.
+        let items = artists
+            .iter()
+            .zip((1..=artists.len()).rev())
+            .map(|(artist, rank)| artist_item(artist, &rank_key(rank)))
+            .collect::<Result<Vec<_>, _>>()?;
 
         log::info!("synced {} artists", items.len());
         self.db.replace(store::ItemKind::Artist, &items)?;
@@ -143,16 +149,21 @@ fn album_item(album: &Album, added_at: &str) -> Result<CachedItem, CoreError> {
     })
 }
 
-/// Sorted case-insensitively by name.
-fn artist_item(artist: &Artist) -> Result<CachedItem, CoreError> {
+/// Sorted by when it was followed: a `rank_key` from sync, or `now()` for a fresh follow.
+fn artist_item(artist: &Artist, followed: &str) -> Result<CachedItem, CoreError> {
     Ok(CachedItem {
         uri: artist.uri.clone(),
         kind: store::ItemKind::Artist,
         name: artist.name.clone(),
         subtitle: artist.genres.join(", "),
-        sort_key: artist.name.to_lowercase(),
+        sort_key: followed.to_string(),
         data: serde_json::to_string(artist)?,
     })
+}
+
+/// 574 → `0000000574`. Zero-padded so text order is numeric order, and below any `now()`.
+fn rank_key(rank: usize) -> String {
+    format!("{rank:010}")
 }
 
 fn decode_all<T: serde::de::DeserializeOwned>(items: &[CachedItem]) -> Result<Vec<T>, CoreError> {
@@ -191,5 +202,11 @@ mod tests {
         assert_eq!(kind_of("spotify:artist:x").unwrap(), ItemKind::Artist);
         assert!(kind_of("spotify:track:x").is_err());
         assert_eq!(id_of("spotify:album:4aaw"), "4aaw");
+    }
+
+    #[test]
+    fn rank_keys_sort_numerically_below_now() {
+        assert!(rank_key(9) < rank_key(10));
+        assert!(rank_key(574) < now());
     }
 }

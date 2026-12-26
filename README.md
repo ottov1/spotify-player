@@ -41,8 +41,9 @@ at the same position, unless another device is playing. Volume is remembered (10
 
 - **Queue** (default view): play history (last 50, any device), now playing, then the upcoming
   queue including autoplay, in one scrolling list.
-- **Albums / Artists**: saved albums and followed artists. A heart marks saved albums and followed
-  artists elsewhere (artist pages, search, album header, queue, now-playing bar).
+- **Albums / Artists**: saved albums and followed artists, sorted by recent or name. A heart marks
+  saved albums and followed artists elsewhere (artist pages, search, album header, queue,
+  now-playing bar).
 - **Search**: library hits first, then the catalog.
 - macOS Now Playing and media keys control playback. Window size and position are remembered.
 - Narrow the window below 720px for the phone layout: bottom tabs and a mini-player.
