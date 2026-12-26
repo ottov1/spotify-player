@@ -73,7 +73,7 @@
 
   <div class="center">
     <div class="controls">
-      <button class="ctl prev" title="Previous" disabled={!track} onclick={() => api.prev()}>
+      <button class="ctl" title="Previous" disabled={!track} onclick={() => api.prev()}>
         <Icon name="prev" />
       </button>
       <button class="ctl main" title={playing ? "Pause" : "Play"} disabled={!track} onclick={() => api.toggle()}>
@@ -245,7 +245,7 @@
     font-size: 13px;
   }
 
-  /* Phone layout: mini-player. Cover, title, play/next; progress as a thin top edge. */
+  /* Phone layout: mini-player. Cover, title, prev/play/next; progress as a thin top edge. */
   :global(.compact) footer {
     position: relative;
     grid-template-columns: 1fr auto;
@@ -266,7 +266,6 @@
     gap: 12px;
   }
 
-  :global(.compact) .prev,
   :global(.compact) .time,
   :global(.compact) .volume-slot {
     display: none;
