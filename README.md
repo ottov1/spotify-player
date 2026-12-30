@@ -4,6 +4,9 @@ Desktop Spotify client in Rust: browse saved albums and followed artists, search
 Tauri 2 + Svelte UI, Spotify Soloist (official headless player) for audio, Spotify Web API for library and search.
 Can also act as a remote control for any Spotify device instead of playing locally.
 
+<img width="650" height="520" alt="image" src="https://github.com/user-attachments/assets/583aed42-2f07-4c5b-9d09-a327e8258fbb" />
+
+
 **Personal use only.** Development Mode Spotify apps are capped at 5 users.
 
 ## Requirements
