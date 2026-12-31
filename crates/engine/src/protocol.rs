@@ -58,8 +58,14 @@ impl Command {
 pub(crate) enum Event {
     AuthState {
         logged_in: bool,
+        is_active: Option<bool>,
+    },
+    /// Soloist gained or lost playback, e.g. a phone took over.
+    DeviceChanged {
+        is_active: bool,
     },
     PlaybackState {
+        is_active: Option<bool>,
         status: Status,
         item: Option<Entity>,
         position: Option<Position>,
@@ -87,7 +93,7 @@ pub(crate) enum Event {
         #[serde(default)]
         upcoming: Vec<QueueEntry>,
     },
-    /// context_changed, options_changed, device_changed: unused for now.
+    /// context_changed, options_changed: unused for now.
     #[serde(other)]
     Other,
 }
@@ -215,7 +221,17 @@ mod tests {
         let json =
             r#"{"type":"auth_state","logged_in":false,"is_active":false,"device_name":"Test"}"#;
         let event: Event = serde_json::from_str(json).unwrap();
-        assert!(matches!(event, Event::AuthState { logged_in: false }));
+        assert!(matches!(
+            event,
+            Event::AuthState {
+                logged_in: false,
+                is_active: Some(false)
+            }
+        ));
+
+        let json = r#"{"type":"device_changed","is_active":true,"device_name":"Test"}"#;
+        let event: Event = serde_json::from_str(json).unwrap();
+        assert!(matches!(event, Event::DeviceChanged { is_active: true }));
 
         let json = r#"{"type":"track_changed","item":{"uri":"spotify:track:1","entity_type":"track",
             "decorations":{"identity":{"name":"Song"},"creators":[{"entity":{"decorations":{"identity":{"name":"Band"}}}}],

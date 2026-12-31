@@ -121,6 +121,15 @@ impl Player for SoloistPlayer {
         Ok(())
     }
 
+    async fn play_here(&self) -> Result<(), CoreError> {
+        self.restored.store(false, Ordering::Relaxed);
+        let device_id = find_device(&self.api, &self.device_name).await?;
+        self.api
+            .transfer_playback(&device_id, AfterTransfer::Play)
+            .await?;
+        Ok(())
+    }
+
     async fn resume(&self) -> Result<(), CoreError> {
         if self.restored.swap(false, Ordering::Relaxed) {
             return self.resume_restored();
@@ -230,6 +239,7 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
             // "requires authentication" errors are stale once paired.
             state.error = None;
         }
+        EngineEvent::Active { is_active } => state.elsewhere = !is_active,
         EngineEvent::TrackChanged(t) => {
             state.position_ms = 0;
             state.position_at_ms = now_ms();
@@ -341,5 +351,15 @@ mod tests {
 
         apply(&mut state, EngineEvent::Auth { logged_in: true });
         assert_eq!(state.device, DeviceStatus::Ready);
+    }
+
+    #[test]
+    fn losing_the_active_device_marks_elsewhere() {
+        let mut state = PlayerState::default();
+        apply(&mut state, EngineEvent::Active { is_active: false });
+        assert!(state.elsewhere);
+
+        apply(&mut state, EngineEvent::Active { is_active: true });
+        assert!(!state.elsewhere);
     }
 }

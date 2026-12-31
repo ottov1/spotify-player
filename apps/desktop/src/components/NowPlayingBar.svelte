@@ -64,6 +64,10 @@
           <div class="device" title="Playing on {player.state.device_name}">
             <Icon name="volume" size={12} /> {player.state.device_name}
           </div>
+        {:else if player.state.elsewhere}
+          <button class="device" title="Move playback from the other device to this computer" onclick={() => api.playHere()}>
+            <Icon name="volume" size={12} /> Play here
+          </button>
         {/if}
       </div>
     {:else}
@@ -147,7 +151,7 @@
     font-size: 13px;
   }
 
-  /* Remote device being controlled. */
+  /* Remote device being controlled, or the button to take playback back from one. */
   .device {
     display: flex;
     align-items: center;
@@ -157,6 +161,10 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  button.device:hover {
+    text-decoration: underline;
   }
 
   .center {

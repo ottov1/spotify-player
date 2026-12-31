@@ -102,6 +102,11 @@ impl Player for ConnectPlayer {
         Ok(())
     }
 
+    /// Remote control has no local player to move playback to.
+    async fn play_here(&self) -> Result<(), CoreError> {
+        Err(CoreError::PlaybackDisabled)
+    }
+
     async fn resume(&self) -> Result<(), CoreError> {
         let device = self.target_device().await?;
         self.api

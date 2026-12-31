@@ -40,6 +40,11 @@ pub enum EngineEvent {
     Auth {
         logged_in: bool,
     },
+    /// Whether Soloist is the active Connect device. `false` while e.g. a phone plays;
+    /// track and status events then describe that session.
+    Active {
+        is_active: bool,
+    },
     TrackChanged(TrackInfo),
     Status(Status),
     /// Position at a wall-clock instant; advances by `speed` per ms after it.
@@ -65,13 +70,26 @@ pub enum EngineEvent {
 /// One wire event can carry several changes (a full `playback_state` snapshot).
 pub(crate) fn map(event: Event) -> Vec<EngineEvent> {
     match event {
-        Event::AuthState { logged_in } => vec![EngineEvent::Auth { logged_in }],
+        Event::AuthState {
+            logged_in,
+            is_active,
+        } => {
+            let mut events = vec![EngineEvent::Auth { logged_in }];
+            events.extend(is_active.map(active_event));
+            events
+        }
+        Event::DeviceChanged { is_active } => vec![active_event(is_active)],
         Event::PlaybackState {
+            is_active,
             status,
             item,
             position,
             volume,
-        } => snapshot(status, item, position, volume),
+        } => {
+            let mut events = snapshot(status, item, position, volume);
+            events.extend(is_active.map(active_event));
+            events
+        }
         Event::TrackChanged { item } => track_info(&item)
             .map(EngineEvent::TrackChanged)
             .into_iter()
@@ -168,6 +186,10 @@ fn cover(item: &Entity) -> Option<String> {
         .find_map(|size| covers.iter().find(|c| c.size == *size))
         .or(covers.first())
         .map(|c| c.url.clone())
+}
+
+fn active_event(is_active: bool) -> EngineEvent {
+    EngineEvent::Active { is_active }
 }
 
 fn position_event(p: &Position) -> EngineEvent {

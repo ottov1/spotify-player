@@ -48,6 +48,7 @@ at the same position, unless another device is playing. Volume is remembered (10
   saved albums and followed artists elsewhere (artist pages, search, album header, queue,
   now-playing bar).
 - **Search**: library hits first, then the catalog.
+- **Play here** in the player bar moves playback back from another device, e.g. a phone.
 - macOS Now Playing and media keys control playback. Window size and position are remembered.
 - Narrow the window below 720px for the phone layout: bottom tabs and a mini-player.
 
@@ -56,8 +57,8 @@ at the same position, unless another device is playing. Volume is remembered (10
 | `Space` | Play / pause |
 | `1`–`4` or `⌘1`–`⌘4` | Queue, Albums, Artists, Search |
 | `⌘L` | Focus search |
-
 | `⌘R` | Refresh play history (also happens when the window gets focus) |
+
 Bare keys are ignored while typing in a text field.
 
 ## Run

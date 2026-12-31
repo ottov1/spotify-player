@@ -12,6 +12,7 @@ class Player {
   state = $state<PlayerState>({
     device: "starting",
     device_name: null,
+    elsewhere: false,
     status: "stopped",
     track: null,
     position_ms: 0,

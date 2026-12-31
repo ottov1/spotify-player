@@ -68,7 +68,10 @@ pub(crate) async fn connect(
             };
 
             // Logged in (now, or after pairing): fetch a full snapshot. Asking earlier is an error.
-            if let Event::AuthState { logged_in: true } = event {
+            if let Event::AuthState {
+                logged_in: true, ..
+            } = event
+            {
                 let _ = snapshot_requests.send(Command::GetState);
                 let _ = snapshot_requests.send(Command::GetQueue { limit: QUEUE_ALL });
                 awaiting_full_queue = true;

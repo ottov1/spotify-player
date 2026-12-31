@@ -200,6 +200,9 @@ pub struct PlayerState {
     pub device: DeviceStatus,
     /// Remote device being controlled, e.g. "Kitchen speaker". None for the local player.
     pub device_name: Option<String>,
+    /// The local player isn't the active device, e.g. a phone took over. Always false for
+    /// remote control, which has no local player.
+    pub elsewhere: bool,
     pub status: PlayStatus,
     pub track: Option<NowPlaying>,
     /// Position at `position_at_ms`. Stale on its own: use [`PlayerState::position_now`].
@@ -224,6 +227,7 @@ impl Default for PlayerState {
         Self {
             device: DeviceStatus::default(),
             device_name: None,
+            elsewhere: false,
             status: PlayStatus::default(),
             track: None,
             position_ms: 0,

@@ -222,6 +222,16 @@ pub async fn play_track(state: State<'_, AppState>, track: Track) -> CmdResult<(
 }
 
 #[tauri::command]
+pub async fn play_here(state: State<'_, AppState>) -> CmdResult<()> {
+    core(&state)?
+        .playback()
+        .map_err(err)?
+        .play_here()
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
 pub async fn toggle(state: State<'_, AppState>) -> CmdResult<()> {
     core(&state)?
         .playback()

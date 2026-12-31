@@ -58,6 +58,11 @@ impl PlaybackService {
         }
     }
 
+    /// Takes playback back from another device, e.g. a phone.
+    pub async fn play_here(&self) -> Result<(), CoreError> {
+        self.player.play_here().await
+    }
+
     pub async fn resume(&self) -> Result<(), CoreError> {
         self.player.resume().await
     }

@@ -145,6 +145,8 @@ export interface PlayerState {
   device: DeviceStatus;
   /** Remote device being controlled, e.g. "Kitchen speaker"; null for the local player. */
   device_name: string | null;
+  /** Local player only: another device (e.g. a phone) has playback. */
+  elsewhere: boolean;
   status: PlayStatus;
   track: NowPlaying | null;
   /** Position at `position_at_ms`; extrapolate with `position_speed`. */
@@ -187,6 +189,8 @@ export const api = {
 
   playAlbum: (uri: string) => invoke<void>("play_album", { uri }),
   playTrack: (track: Track) => invoke<void>("play_track", { track }),
+  /** Moves playback from another device to this computer. */
+  playHere: () => invoke<void>("play_here"),
   toggle: () => invoke<void>("toggle"),
   next: () => invoke<void>("next"),
   prev: () => invoke<void>("prev"),

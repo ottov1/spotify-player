@@ -25,6 +25,9 @@ pub(crate) trait Player: Send + Sync {
     /// Plays a context (album) from its start, or from `track_uri` inside it.
     async fn play(&self, context_uri: &str, track_uri: Option<&str>) -> Result<(), CoreError>;
 
+    /// Moves the session (track, position, queue) from another device to the local player.
+    async fn play_here(&self) -> Result<(), CoreError>;
+
     async fn resume(&self) -> Result<(), CoreError>;
 
     async fn pause(&self) -> Result<(), CoreError>;

@@ -61,6 +61,7 @@ fn main() {
             commands::remove,
             commands::play_album,
             commands::play_track,
+            commands::play_here,
             commands::toggle,
             commands::next,
             commands::prev,
