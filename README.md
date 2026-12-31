@@ -57,6 +57,7 @@ at the same position, unless another device is playing. Volume is remembered (10
 | `1`–`4` or `⌘1`–`⌘4` | Queue, Albums, Artists, Search |
 | `⌘L` | Focus search |
 
+| `⌘R` | Refresh play history (also happens when the window gets focus) |
 Bare keys are ignored while typing in a text field.
 
 ## Run

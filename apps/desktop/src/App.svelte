@@ -62,6 +62,26 @@
     }
   }
 
+  // ⌘R refetches history; other shortcuts switch sections.
+  function onKeydown(e: KeyboardEvent) {
+    if (boot.phase !== "ready") return;
+
+    const isRefresh = e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === "r";
+    if (!isRefresh) {
+      onSectionKey(e);
+      return;
+    }
+
+    e.preventDefault();
+    history.refresh();
+  }
+
+  // Coming back to the app: show what was played on other devices meanwhile.
+  function onFocus() {
+    if (boot.phase !== "ready") return;
+    history.refreshIfStale();
+  }
+
   let main: HTMLElement | undefined = $state();
 
   // New page → scroll to top.
@@ -71,7 +91,7 @@
   });
 </script>
 
-<svelte:window onkeydown={(e) => boot.phase === "ready" && onSectionKey(e)} />
+<svelte:window onkeydown={onKeydown} onfocus={onFocus} />
 
 {#if boot.phase === "setup"}
   <div class="splash">

@@ -2,11 +2,15 @@
 // and haven't reached Spotify's list yet (it lags; a track counts after ~30 s).
 //
 //   track ends ──► add locally now ──► refetch after a few seconds ──► merge
+//   window focus / ⌘R ──► refetch: picks up what other devices played
 
 import { api, type HistoryItem, type NowPlaying } from "./api";
 
 /** Gives Spotify time to record the track that just ended. */
 const REFRESH_DELAY_MS = 5000;
+
+/** Switching windows back and forth refetches at most this often. */
+const STALE_AFTER_MS = 30_000;
 
 /** Spotify returns at most 50. */
 const MAX_ITEMS = 50;
@@ -19,8 +23,16 @@ class History {
   loaded = $state(false);
 
   #refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  #refreshedAt = 0;
+
+  /** Skipped if the last fetch is recent, so it is cheap to call on every window focus. */
+  async refreshIfStale() {
+    if (Date.now() - this.#refreshedAt < STALE_AFTER_MS) return;
+    await this.refresh();
+  }
 
   async refresh() {
+    this.#refreshedAt = Date.now();
     try {
       const fresh = await api.history();
       this.items = merge(fresh, this.items);
