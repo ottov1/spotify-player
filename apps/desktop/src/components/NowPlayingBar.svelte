@@ -10,6 +10,8 @@
 
   const track = $derived(player.state.track);
   const playing = $derived(player.state.status === "playing");
+  // Commands sent before the last session is restored get lost or restart the track.
+  const ready = $derived(track !== null && !player.state.restoring);
   const duration = $derived(track?.duration_ms ?? 0);
 
   // While dragging, show the drag position instead of the live one.
@@ -28,7 +30,7 @@
     if (isTyping(e)) return;
 
     e.preventDefault();
-    if (e.repeat || !track) return;
+    if (e.repeat || !ready) return;
     api.toggle();
   }
 </script>
@@ -64,7 +66,7 @@
           <div class="device" title="Playing on {player.state.device_name}">
             <Icon name="volume" size={12} /> {player.state.device_name}
           </div>
-        {:else if player.state.elsewhere}
+        {:else if player.state.elsewhere && !player.state.restoring}
           <button class="device" title="Move playback from the other device to this computer" onclick={() => api.playHere()}>
             <Icon name="volume" size={12} /> Play here
           </button>
@@ -77,13 +79,13 @@
 
   <div class="center">
     <div class="controls">
-      <button class="ctl" title="Previous" disabled={!track} onclick={() => api.prev()}>
+      <button class="ctl" title="Previous" disabled={!ready} onclick={() => api.prev()}>
         <Icon name="prev" />
       </button>
-      <button class="ctl main" title={playing ? "Pause" : "Play"} disabled={!track} onclick={() => api.toggle()}>
+      <button class="ctl main" title={playing ? "Pause" : "Play"} disabled={!ready} onclick={() => api.toggle()}>
         <Icon name={playing ? "pause" : "play"} size={22} />
       </button>
-      <button class="ctl" title="Next" disabled={!track} onclick={() => api.next()}>
+      <button class="ctl" title="Next" disabled={!ready} onclick={() => api.next()}>
         <Icon name="next" />
       </button>
     </div>
@@ -95,7 +97,7 @@
         min="0"
         max={duration || 1}
         value={shownPosition}
-        disabled={!track}
+        disabled={!ready}
         style="--pct: {duration ? (shownPosition / duration) * 100 : 0}%"
         oninput={(e) => (scrubbing = Number(e.currentTarget.value))}
         onchange={commitSeek}

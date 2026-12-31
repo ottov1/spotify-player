@@ -34,6 +34,8 @@ bursts (retry-after ~30 s): run them sparingly.
   CHANGELOG.md, THIRD_PARTY_LICENSES.txt. Expired build exits with code 10.
 - Soloist WebSocket has no resume and `play` has no offset: a fresh Soloist restores the session
   paused, but bare `play` restarts at 0:00. Workaround in place: play, wait for Playing, seek.
+  It also reports the restored position as ~0 (its log shows the real one), so we save our own on
+  quit (`resume_point.rs`).
 - Web API: no artist/album bios (hence Wikipedia), no custom data storage (playlists only,
   300-char descriptions). `/me/player` returns 204 with no device; commands return 404
   NO_ACTIVE_DEVICE when nothing is open.

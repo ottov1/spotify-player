@@ -203,6 +203,8 @@ pub struct PlayerState {
     /// The local player isn't the active device, e.g. a phone took over. Always false for
     /// remote control, which has no local player.
     pub elsewhere: bool,
+    /// The last session is still being pulled over after a start: commands aren't safe yet.
+    pub restoring: bool,
     pub status: PlayStatus,
     pub track: Option<NowPlaying>,
     /// Position at `position_at_ms`. Stale on its own: use [`PlayerState::position_now`].
@@ -228,6 +230,7 @@ impl Default for PlayerState {
             device: DeviceStatus::default(),
             device_name: None,
             elsewhere: false,
+            restoring: false,
             status: PlayStatus::default(),
             track: None,
             position_ms: 0,

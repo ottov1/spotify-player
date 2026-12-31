@@ -147,6 +147,8 @@ export interface PlayerState {
   device_name: string | null;
   /** Local player only: another device (e.g. a phone) has playback. */
   elsewhere: boolean;
+  /** The last session is still being restored after a start: commands aren't safe yet. */
+  restoring: boolean;
   status: PlayStatus;
   track: NowPlaying | null;
   /** Position at `position_at_ms`; extrapolate with `position_speed`. */

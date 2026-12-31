@@ -37,6 +37,7 @@ pub use search::SearchService;
 const APP_DIR: &str = "spotify-player";
 const CONFIG_FILE: &str = "config.json";
 const LIBRARY_DB_FILE: &str = "library.db";
+const RESUME_POINT_FILE: &str = "resume_point.json";
 const CLIENT_ID_ENV: &str = "SPOTIFY_CLIENT_ID";
 
 /// Under the data dir: downloaded Soloist binary, and Soloist's own state (key, session).
@@ -269,6 +270,7 @@ async fn start_player(config: &CoreConfig, api: Arc<WebApi>) -> Result<Box<dyn P
         engine,
         api,
         DEVICE_NAME.into(),
+        config.data_dir.join(RESUME_POINT_FILE),
     )?))
 }
 

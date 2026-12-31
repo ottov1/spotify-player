@@ -6,6 +6,7 @@
 //! So does restoring the last session after a fresh Soloist start (a transfer, paused).
 
 use std::{
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -18,7 +19,7 @@ use engine::{Engine, EngineEvent, EntityRef, QueuedTrack, Startup, Status, Track
 use spotify_api::{AfterTransfer, WebApi};
 use tokio::sync::{broadcast::error::RecvError, watch};
 
-use super::Player;
+use super::{Player, resume_point::ResumePoint};
 use crate::{
     domain::{
         DeviceStatus, ItemKind, NowPlaying, PlayStatus, PlayerState, PlayingRef, QueueItem,
@@ -32,6 +33,9 @@ use crate::{
 const DEVICE_LOOKUP_TRIES: u32 = 5;
 const DEVICE_LOOKUP_DELAY: Duration = Duration::from_secs(1);
 
+/// Upper bound on restoring the last session, so the controls never stay disabled.
+const RESTORE_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How long to wait for a restored track to start before giving up on the position seek.
 const RESTORE_SEEK_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -43,6 +47,8 @@ pub(crate) struct SoloistPlayer {
     /// Fresh Soloist restores its session paused, but a bare `play` restarts the track at 0:00.
     /// Set until the first resume, which then seeks back to the restored position.
     restored: AtomicBool,
+    /// Written on quit, read on the next start.
+    resume_file: PathBuf,
 }
 
 impl SoloistPlayer {
@@ -50,19 +56,28 @@ impl SoloistPlayer {
         engine: Engine,
         api: Arc<WebApi>,
         device_name: String,
+        resume_file: PathBuf,
     ) -> Result<Self, CoreError> {
-        let (tx, state) = watch::channel(PlayerState::default());
-        track_state(engine.subscribe(), tx);
-        engine.request_state()?;
-
         // A reattached Soloist is still playing; only a fresh one starts empty.
         let fresh = engine.startup() == Startup::Fresh;
+        let resume_point = ResumePoint::take(&resume_file).filter(|_| fresh);
+
+        let initial = PlayerState {
+            restoring: fresh,
+            ..PlayerState::default()
+        };
+        let (tx, state) = watch::channel(initial);
+        let tx = Arc::new(tx);
+        track_state(engine.subscribe(), tx.clone(), resume_point);
+        engine.request_state()?;
+
         if fresh {
             let (api, name, state) = (api.clone(), device_name.clone(), state.clone());
             tokio::spawn(async move {
                 if let Err(e) = restore_session(&api, &name, state).await {
                     log::info!("previous session not restored: {e}");
                 }
+                tx.send_modify(|s| s.restoring = false);
             });
         }
 
@@ -72,6 +87,7 @@ impl SoloistPlayer {
             device_name,
             state,
             restored: AtomicBool::new(fresh),
+            resume_file,
         })
     }
 
@@ -131,6 +147,9 @@ impl Player for SoloistPlayer {
     }
 
     async fn resume(&self) -> Result<(), CoreError> {
+        // Media keys aren't disabled like the UI's button: hold their press until it's safe.
+        let _ = self.state().wait_for(|s| !s.restoring).await;
+
         if self.restored.swap(false, Ordering::Relaxed) {
             return self.resume_restored();
         }
@@ -160,6 +179,12 @@ impl Player for SoloistPlayer {
     }
 
     fn shutdown(&self) -> Result<(), CoreError> {
+        // Before stopping Soloist, which resets the state.
+        if let Some(point) = ResumePoint::of(&self.state.borrow())
+            && let Err(e) = point.save(&self.resume_file)
+        {
+            log::warn!("could not save the resume point: {e}");
+        }
         Ok(self.engine.shutdown()?)
     }
 }
@@ -191,14 +216,31 @@ async fn restore_session(
     mut state: watch::Receiver<PlayerState>,
 ) -> Result<(), CoreError> {
     // Unpaired devices can't receive a transfer. The guard must not live across an await.
-    let has_track = match state.wait_for(|s| s.device == DeviceStatus::Ready).await {
-        Ok(ready) => ready.track.is_some(),
+    let settled = |s: &PlayerState| matches!(s.device, DeviceStatus::Ready | DeviceStatus::Offline);
+    let can_restore = match state.wait_for(settled).await {
+        Ok(s) => s.device == DeviceStatus::Ready && s.track.is_none(),
         Err(_) => return Ok(()),
     };
-    if has_track {
+    if !can_restore {
         return Ok(());
     }
 
+    let transfer = transfer_session(api, device_name, state);
+    match tokio::time::timeout(RESTORE_TIMEOUT, transfer).await {
+        Ok(result) => result,
+        Err(_) => {
+            log::info!("restoring the previous session timed out");
+            Ok(())
+        }
+    }
+}
+
+/// Done once Soloist is the active device, ready for commands.
+async fn transfer_session(
+    api: &WebApi,
+    device_name: &str,
+    mut state: watch::Receiver<PlayerState>,
+) -> Result<(), CoreError> {
     let playing_elsewhere = api.playback().await?.is_some_and(|p| p.is_playing);
     if playing_elsewhere {
         return Ok(());
@@ -207,13 +249,16 @@ async fn restore_session(
     let device_id = find_device(api, device_name).await?;
     api.transfer_playback(&device_id, AfterTransfer::Pause)
         .await?;
+    let _ = state.wait_for(|s| !s.elsewhere).await;
     Ok(())
 }
 
 /// Folds engine events into the watched state until the engine goes away.
+/// `resume_point` corrects the restored position until playback starts.
 fn track_state(
     mut events: tokio::sync::broadcast::Receiver<EngineEvent>,
-    tx: watch::Sender<PlayerState>,
+    tx: Arc<watch::Sender<PlayerState>>,
+    mut resume_point: Option<ResumePoint>,
 ) {
     tokio::spawn(async move {
         loop {
@@ -224,7 +269,20 @@ fn track_state(
                 Err(RecvError::Closed) => break,
             };
 
-            tx.send_modify(|state| apply(state, event));
+            tx.send_modify(|state| {
+                apply(state, event);
+                if let Some(point) = &resume_point {
+                    point.apply(state);
+                }
+            });
+
+            let started = matches!(
+                tx.borrow().status,
+                PlayStatus::Playing | PlayStatus::Loading
+            );
+            if started {
+                resume_point = None;
+            }
         }
     });
 }
@@ -264,6 +322,7 @@ fn apply(state: &mut PlayerState, event: EngineEvent) {
         }
         EngineEvent::Exited { reason } => {
             state.device = DeviceStatus::Offline;
+            state.restoring = false;
             state.status = PlayStatus::Stopped;
             state.error = Some(reason);
         }

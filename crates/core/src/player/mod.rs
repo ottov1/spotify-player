@@ -7,6 +7,7 @@
 //! Each player owns its `PlayerState`: Soloist folds pushed events, Connect polls.
 
 mod connect;
+mod resume_point;
 mod soloist;
 
 use async_trait::async_trait;

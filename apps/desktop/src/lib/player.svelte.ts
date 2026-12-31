@@ -13,6 +13,7 @@ class Player {
     device: "starting",
     device_name: null,
     elsewhere: false,
+    restoring: false,
     status: "stopped",
     track: null,
     position_ms: 0,
