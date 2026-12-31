@@ -10,7 +10,8 @@ Facts and context the code doesn't show. Read README.md first (setup, architectu
 - Commit/push only on "works, commit it" (and push). Commit messages: one short line.
 - Scope: macOS (Apple Silicon) only until the user says otherwise. Don't add Windows/Android
   code, targets or binaries yet.
-- Deferred, don't start unasked: album/artist notes, Windows build, Android, code signing.
+- Deferred, don't start unasked: album/artist notes, Windows build, Android, code signing,
+  resume laptop queue.
 
 ## Checks before handing back
 
@@ -55,6 +56,23 @@ User-Agents). Keep the User-Agent generic: no names, emails or repo URLs.
 - Light theme is the default.
 
 ## Future direction (discussed, not started)
+
+### Resume laptop queue
+
+Why: laptop is for work music, phone for the gym. Spotify has one session and queue per account,
+so a phone takeover replaces the laptop's queue. The user is trying the single queue with
+"Play here" first (since 2026-12-31); build this only if they miss it.
+
+- On takeover (`PlayerState::elsewhere` turns true), save the laptop's current track, position and
+  upcoming queue to disk. Offer "Resume laptop queue" next to "Play here".
+- Replay with `PUT /me/player/play` using `uris` (a plain track list) + `position_ms`, not
+  `context_uri`: keeps hand-queued songs and the same autoplay picks. Untested.
+- Prove first: Soloist may report the phone's queue before `device_changed`, so the snapshot could
+  be the wrong queue. Check the event order on a real takeover.
+- Limits: replaces the phone's session (can't be saved for the phone); probably loses the album and
+  autoplay headings; songs hand-queued on the phone may play first (no API to clear the queue).
+
+### Android
 
 Android would use the Spotify App Remote SDK through a Tauri Kotlin plugin as a third `Player`
 implementation (Soloist doesn't run on Android; the Spotify app must stay installed). Spike it
