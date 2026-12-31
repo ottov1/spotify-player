@@ -17,6 +17,9 @@ const LIBRARY_HITS: u32 = 6;
 /// Top results per section compared against the query when ordering sections.
 const SECTION_SAMPLE: usize = 5;
 
+/// Between artist and title in pasted queries: "Ledmotiv – The Ghost of Carrion".
+const TITLE_SEPARATORS: [&str; 3] = [" – ", " — ", " - "];
+
 /// Display order when sections match equally well.
 const DEFAULT_SECTIONS: [SearchSection; 3] = [
     SearchSection::Albums,
@@ -46,7 +49,7 @@ impl SearchService {
             _ => Vec::new(),
         };
 
-        let resp = self.api.search(query, offset).await?;
+        let resp = self.api.search(catalog_query(query), offset).await?;
         let albums = resp.albums.map(|p| p.items).unwrap_or_default();
         let artists = resp.artists.map(|p| p.items).unwrap_or_default();
         let tracks = resp.tracks.map(|p| p.items).unwrap_or_default();
@@ -121,6 +124,21 @@ fn empty() -> SearchResults {
         tracks: Vec::new(),
         sections: DEFAULT_SECTIONS.to_vec(),
         next_offset: None,
+    }
+}
+
+/// Self-titled albums: "Graviton – Graviton" → "Graviton". Spotify misses the album when the
+/// name is doubled. Names without a separator stay as typed, e.g. "Duran Duran".
+fn catalog_query(query: &str) -> &str {
+    let halves = TITLE_SEPARATORS.iter().find_map(|s| query.split_once(s));
+    let Some((artist, title)) = halves else {
+        return query;
+    };
+
+    let (artist, title) = (artist.trim(), title.trim());
+    match artist.to_lowercase() == title.to_lowercase() {
+        true => artist,
+        false => query,
     }
 }
 
@@ -242,6 +260,16 @@ mod tests {
             name: name.into(),
             image: None,
             genres: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn self_titled_query_is_sent_once() {
+        assert_eq!(catalog_query("Graviton – Graviton"), "Graviton");
+        assert_eq!(catalog_query("graviton - Graviton"), "graviton");
+
+        for unchanged in ["Duran Duran", "Ledmotiv – The Ghost of Carrion", "A-ha"] {
+            assert_eq!(catalog_query(unchanged), unchanged);
         }
     }
 
